@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Code map - EMSolver docs</title>
+<link rel="stylesheet" href="Katex/katex.min.css"><style>
+:root { --bg:#ffffff; --fg:#1f2328; --muted:#59636e; --border:#d1d9e0; --code:#f6f8fa; --link:#0969da; --nav:#f6f8fa; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg:#0d1117; --fg:#e6edf3; --muted:#9198a1; --border:#30363d; --code:#161b22; --link:#4493f8; --nav:#161b22; }
+}
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--fg);
+       font:16px/1.6 -apple-system,"Segoe UI",Helvetica,Arial,sans-serif; }
+nav { position:sticky; top:0; background:var(--nav); border-bottom:1px solid var(--border);
+      padding:.6rem 1rem; display:flex; flex-wrap:wrap; gap:1rem; z-index:10; }
+nav a { color:var(--muted); text-decoration:none; font-weight:500; }
+nav a:hover, nav a.current { color:var(--link); }
+main { max-width:60rem; margin:0 auto; padding:1.5rem 1.25rem 4rem; }
+h1,h2,h3,h4 { line-height:1.25; margin-top:2rem; }
+h1,h2 { border-bottom:1px solid var(--border); padding-bottom:.3rem; }
+a { color:var(--link); }
+code { background:var(--code); padding:.15em .35em; border-radius:4px;
+       font:0.88em ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
+pre { background:var(--code); border:1px solid var(--border); border-radius:6px;
+      padding:.9rem 1rem; overflow-x:auto; line-height:1.45; }
+pre code { background:none; padding:0; font-size:.85em; }
+table { border-collapse:collapse; display:block; overflow-x:auto; margin:1rem 0; }
+th,td { border:1px solid var(--border); padding:.4rem .75rem; text-align:left; vertical-align:top; }
+th { background:var(--code); }
+blockquote { margin:1rem 0; padding:0 1rem; color:var(--muted); border-left:4px solid var(--border); }
+hr { border:0; border-top:1px solid var(--border); }
+</style></head>
+<body><nav><a href="Index.html">Index</a><a href="Physics.html">Physics</a><a href="Discretisation.html">Discretisation</a><a href="Numerics.html">Numerics</a><a href="Validation.html">Validation</a><a href="CodeMap.html" class="current">CodeMap</a><a href="Exercises.html">Exercises</a></nav><main>
+<h1 id="code-map">Code map</h1>
+<h2 id="python-pythonbem">Python (<code>Python/Bem/</code>)</h2>
+<table>
+<thead>
+<tr>
+<th>Module</th>
+<th>Contents</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Quadrature.py</code></td>
+<td><code>TRI_BARY (7×3)</code>, <code>TRI_WEIGHTS (7)</code>, <code>triPoints(verts)</code></td>
+<td>Radon 7-point rule</td>
+</tr>
+<tr>
+<td><code>Mesh.py</code></td>
+<td><code>Mesh</code>, <code>icoSphere</code>, <code>rectGrid</code>, <code>rectPlate</code>, <code>translate</code>, <code>mergeMeshes</code></td>
+<td><code>Mesh</code> stores <code>nodes, tris, areas, normals, centroids</code></td>
+</tr>
+<tr>
+<td><code>Rwg.py</code></td>
+<td><code>RwgBasis(mesh)</code>: <code>triPlus, triMinus, vertPlus, vertMinus, length, count, perTri</code></td>
+<td>3-owner junction edges → 2 functions</td>
+</tr>
+<tr>
+<td><code>Assembly.py</code></td>
+<td><code>quadArrays</code>, <code>gradKernel</code>, <code>farLocals(mesh, ks, chunk, withK)</code>, <code>assemble(basis, mesh, loc)</code></td>
+<td>Vectorised, shared by all solvers</td>
+</tr>
+<tr>
+<td><code>Efie.py</code></td>
+<td>constants <code>C0, MU0, EPS0, ETA0</code>; <code>analyticPotentials</code>, <code>_logRatio</code>, <code>_smoothKernel</code>, <code>pairLocal</code>, <code>fillZ</code>, <code>planeWaveRhs</code></td>
+<td><code>pairLocal(near=False)</code> is a plain-quadrature reference not used by the solvers</td>
+</tr>
+<tr>
+<td><code>Feed.py</code></td>
+<td><code>findGapEdges</code>, <code>deltaGapRhs</code>, <code>inputImpedance</code></td>
+<td>gap along y at fixed x (the patch example has its own z-gap finder in the validation script)</td>
+</tr>
+<tr>
+<td><code>Pmchwt.py</code></td>
+<td><code>nearK</code>, <code>isNear</code>, <code>fillPmchwt</code></td>
+<td>block matrix <code>[[Z,K],[−K,Y]]</code></td>
+</tr>
+<tr>
+<td><code>Coupled.py</code></td>
+<td><code>fillCoupled(mesh, basis, freq, epsR, lensTri) → (A, L)</code></td>
+<td>PEC+lens</td>
+</tr>
+<tr>
+<td><code>FarField.py</code></td>
+<td><code>rcs</code>, <code>gain</code>, <code>currentsAtQuad</code>, <code>farFieldGrid</code>, <code>radiatedPower</code>, <code>farFieldAmplitude(JM)</code></td>
+<td>single-direction functions are wrappers of <code>farFieldGrid</code></td>
+</tr>
+</tbody>
+</table>
+<p>Import graph (no cycles): <code>Quadrature ← Assembly ← Efie ← Pmchwt ← Coupled</code>; <code>Efie ← FarField</code>; <code>Feed</code> is standalone.</p>
+<p>Validation scripts: <code>Python/Validation/{PecSphereRcs, PlateDipole, DielectricSphereRcs, AirPatchLens, TunePatch}.py</code>.</p>
+<h2 id="rust-rustsrc">Rust (<code>Rust/Src/</code>)</h2>
+<table>
+<thead>
+<tr>
+<th>Module</th>
+<th>Python counterpart</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Vec3.rs</code></td>
+<td><code>numpy</code> vector ops</td>
+<td><code>type V3 = [f64;3]</code> and free functions</td>
+</tr>
+<tr>
+<td><code>Quadrature.rs</code></td>
+<td><code>Quadrature.py</code></td>
+<td>constants hard-coded to 15 digits</td>
+</tr>
+<tr>
+<td><code>Mesh.rs</code></td>
+<td><code>Mesh.py</code></td>
+<td><code>Mesh</code>, <code>icoSphere</code>, <code>rectGrid</code>, <code>rectPlate</code>, <code>translate</code>, <code>mergeMeshes</code></td>
+</tr>
+<tr>
+<td><code>Rwg.rs</code></td>
+<td><code>Rwg.py</code></td>
+<td><code>BTreeMap</code> for deterministic edge order</td>
+</tr>
+<tr>
+<td><code>Efie.rs</code></td>
+<td><code>Efie.py</code> (+ part of <code>Assembly</code>)</td>
+<td><code>analyticPotentials</code>, <code>pairLocal</code>, <code>fillZ</code> (rayon), <code>planeWaveRhs</code></td>
+</tr>
+<tr>
+<td><code>FarField.rs</code></td>
+<td><code>FarField.py</code></td>
+<td>single-direction amplitude, <code>rcs</code>, <code>gain</code></td>
+</tr>
+<tr>
+<td><code>Feed.rs</code></td>
+<td><code>Feed.py</code></td>
+<td></td>
+</tr>
+<tr>
+<td><code>Pmchwt.rs</code></td>
+<td><code>Pmchwt.py</code> + <code>Assembly.py</code></td>
+<td><code>PairAll</code>, <code>nearK</code>, <code>pairAll(Opt)</code>, <code>assemble</code>, <code>fillPmchwt</code>, <code>farFieldAmplitudeJM</code>, <code>mieMonostatic</code></td>
+</tr>
+<tr>
+<td><code>Coupled.rs</code></td>
+<td><code>Coupled.py</code> + <code>FarField.farFieldGrid</code></td>
+<td><code>fillCoupled</code>, <code>currentsAtQuad</code>, <code>farFieldGrid</code>, <code>radiatedPower</code>, Gauss–Legendre</td>
+</tr>
+<tr>
+<td><code>Bin/*.rs</code></td>
+<td><code>Validation/*.py</code></td>
+<td>executables with the same arguments</td>
+</tr>
+</tbody>
+</table>
+<p>Dependencies: <code>num-complex</code>, <code>rayon</code>, <code>nalgebra</code>. <code>#![allow(non_snake_case)]</code> is set because the organisation naming convention is UpperCamelCase for files/modules.</p>
+<h2 id="data-flow-of-a-solve">Data flow of a solve</h2>
+<pre><code>geometry ──► Mesh ──► RwgBasis
+                │          │
+                ▼          ▼
+         local tables (farLocals + near overrides)   ← Efie.pairLocal, Pmchwt.nearK
+                │
+                ▼
+          assemble → Z, Y, K  → block matrix A
+                                  │
+ excitation (plane wave / delta gap) ─► rhs
+                                  ▼
+                           x = A⁻¹ rhs   (dense LU)
+                                  │
+              ┌───────────────────┼─────────────────────┐
+              ▼                   ▼                     ▼
+          far field          Zin = V/I              P_rad = ∮U dΩ
+          RCS / gain         P_in = ½Re(V I*)       check P_rad / P_in
+</code></pre>
+<h2 id="known-limitations">Known limitations</h2>
+<ul>
+<li>No PEC–dielectric junction ⇒ no substrate directly on a patch.</li>
+<li>Dense matrices and dense LU: practical to ~4000 unknowns.</li>
+<li>Near-K accuracy is limited (no analytic/Duffy treatment); the Python near loops are slow.</li>
+<li>Planar triangles only (self-K = 0 relies on this).</li>
+<li>Gap finder in <code>Feed.py</code> handles one orientation; <code>AirPatchLens</code> carries its own.</li>
+<li>Local pair tables are <code>O(T²)</code> memory.</li>
+<li>Lens mesh in the validation is coarse (indicative numbers only).</li>
+</ul>
+</main>
+<script src="Katex/katex.min.js"></script><script src="Katex/auto-render.min.js"></script>
+<script>renderMathInElement(document.body, {delimiters: [
+  {left: "$$", right: "$$", display: true}, {left: "$", right: "$", display: false}],
+  ignoredTags: ["script", "style", "textarea", "pre", "code"]});</script>
+</body></html>

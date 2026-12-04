@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Validation - EMSolver docs</title>
+<link rel="stylesheet" href="Katex/katex.min.css"><style>
+:root { --bg:#ffffff; --fg:#1f2328; --muted:#59636e; --border:#d1d9e0; --code:#f6f8fa; --link:#0969da; --nav:#f6f8fa; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg:#0d1117; --fg:#e6edf3; --muted:#9198a1; --border:#30363d; --code:#161b22; --link:#4493f8; --nav:#161b22; }
+}
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--fg);
+       font:16px/1.6 -apple-system,"Segoe UI",Helvetica,Arial,sans-serif; }
+nav { position:sticky; top:0; background:var(--nav); border-bottom:1px solid var(--border);
+      padding:.6rem 1rem; display:flex; flex-wrap:wrap; gap:1rem; z-index:10; }
+nav a { color:var(--muted); text-decoration:none; font-weight:500; }
+nav a:hover, nav a.current { color:var(--link); }
+main { max-width:60rem; margin:0 auto; padding:1.5rem 1.25rem 4rem; }
+h1,h2,h3,h4 { line-height:1.25; margin-top:2rem; }
+h1,h2 { border-bottom:1px solid var(--border); padding-bottom:.3rem; }
+a { color:var(--link); }
+code { background:var(--code); padding:.15em .35em; border-radius:4px;
+       font:0.88em ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
+pre { background:var(--code); border:1px solid var(--border); border-radius:6px;
+      padding:.9rem 1rem; overflow-x:auto; line-height:1.45; }
+pre code { background:none; padding:0; font-size:.85em; }
+table { border-collapse:collapse; display:block; overflow-x:auto; margin:1rem 0; }
+th,td { border:1px solid var(--border); padding:.4rem .75rem; text-align:left; vertical-align:top; }
+th { background:var(--code); }
+blockquote { margin:1rem 0; padding:0 1rem; color:var(--muted); border-left:4px solid var(--border); }
+hr { border:0; border-top:1px solid var(--border); }
+</style></head>
+<body><nav><a href="Index.html">Index</a><a href="Physics.html">Physics</a><a href="Discretisation.html">Discretisation</a><a href="Numerics.html">Numerics</a><a href="Validation.html" class="current">Validation</a><a href="CodeMap.html">CodeMap</a><a href="Exercises.html">Exercises</a></nav><main>
+<h1 id="validation">Validation</h1>
+<p>Every number below was produced by the code in this repository (Python and Rust agree to the printed digits unless stated).</p>
+<h2 id="1-strategy-one-test-per-ingredient">1. Strategy: one test per ingredient</h2>
+<table>
+<thead>
+<tr>
+<th>Ingredient added</th>
+<th>Test</th>
+<th>Reference</th>
+<th>Catches</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>EFIE + RWG + singularity extraction + plane wave + far field</td>
+<td>PEC sphere monostatic RCS</td>
+<td>Mie series</td>
+<td>quadrature, singular integrals, assembly, RHS, far field</td>
+</tr>
+<tr>
+<td>Delta-gap feed + input impedance + gain</td>
+<td>Free-space strip dipole</td>
+<td>thin half-wave dipole theory: Zin≈73+j42 Ω for L=λ/2 (thin wire), resonance near 0.47 λ for a strip, gain 2.15 dBi</td>
+<td>feed scaling/sign, gain normalisation</td>
+</tr>
+<tr>
+<td>PMCHWT (K, Y, two media)</td>
+<td>Dielectric sphere monostatic RCS</td>
+<td>Mie series</td>
+<td>K operator, sign conventions, two-media assembly, magnetic far field</td>
+</tr>
+<tr>
+<td>Coupled PEC + dielectric</td>
+<td>Air patch + sphere lens</td>
+<td>(a) lens $\varepsilon_r=1$ is invisible, (b) power balance $P_{\rm rad}/P_{\rm in}=1$, (c) cavity-model resonance</td>
+<td>cross-blocks, unknown ordering, junction basis</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Principle:</strong> use a reference that is independent of the discretisation (Mie, physics identities), and convergence under mesh refinement, rather than comparing the code to itself.</p>
+<h2 id="2-mie-references">2. Mie references</h2>
+<p>Size parameter $x=ka$, relative index $m=\sqrt{\varepsilon_r\mu_r}$ ($\mu_r=1$), Riccati–Bessel functions $\psi_n(z)=z\,j_n(z)$ and $\xi_n(z)=z\,h^{(1)}_n(z)$.</p>
+<ul>
+<li><strong>PEC sphere:</strong>
+$$a_n=\frac{\psi_n'(x)}{\xi_n'(x)},\qquad b_n=\frac{\psi_n(x)}{\xi_n(x)}.$$</li>
+<li><strong>Dielectric sphere:</strong>
+$$a_n=\frac{m\,\psi_n(mx)\,\psi_n'(x)-\psi_n(x)\,\psi_n'(mx)}{m\,\psi_n(mx)\,\xi_n'(x)-\xi_n(x)\,\psi_n'(mx)},\qquad
+b_n=\frac{\psi_n(mx)\,\psi_n'(x)-m\,\psi_n(x)\,\psi_n'(mx)}{\psi_n(mx)\,\xi_n'(x)-m\,\xi_n(x)\,\psi_n'(mx)}.$$</li>
+<li><strong>Backscatter efficiency:</strong>
+$$Q_{\rm back}=\frac{\sigma}{\pi a^2}=\frac{1}{x^2}\Big\lvert\sum_{n=1}^{n_{\max}}(-1)^n(2n+1)(a_n-b_n)\Big\rvert^{2},\qquad n_{\max}\approx x+4x^{1/3}+2 .$$</li>
+</ul>
+<p>The Rust version (<code>mieMonostatic</code>) uses the Bohren–Huffman logarithmic-derivative recurrence (downward for $D_n$, upward for $\psi,\chi$) and reproduces the SciPy-based Python value.</p>
+<p>Convention note: Mie references usually use $e^{-i\omega t}$; $\lvert\cdot\rvert^2$ quantities such as $Q_{\rm back}$ are identical in both conventions.</p>
+<h2 id="3-results">3. Results</h2>
+<h3 id="31-pec-sphere-mathplaceholder15end-mie-36376">3.1 PEC sphere, $ka=1$ (Mie: 3.6376)</h3>
+<table>
+<thead>
+<tr>
+<th>Subdivision</th>
+<th>RWG edges</th>
+<th>$\sigma/\pi a^2$</th>
+<th>error</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>120</td>
+<td>3.2367</td>
+<td>−11 %</td>
+</tr>
+<tr>
+<td>2</td>
+<td>480</td>
+<td>3.5387</td>
+<td>−2.7 %</td>
+</tr>
+<tr>
+<td>3</td>
+<td>1920</td>
+<td>3.6130</td>
+<td>−0.7 %</td>
+</tr>
+</tbody>
+</table>
+<p>(Subdivision 3: Rust only.)</p>
+<h3 id="32-strip-dipole-002-wide-20-segments-300-mhz-gap-at-the-centre">3.2 Strip dipole (0.02 λ wide, 20 segments, 300 MHz, gap at the centre)</h3>
+<table>
+<thead>
+<tr>
+<th>L/λ</th>
+<th>Zin (Ω)</th>
+<th>Gain (dBi)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0.45</td>
+<td>63.2 − j21.5</td>
+<td>2.11</td>
+</tr>
+<tr>
+<td>0.47</td>
+<td>74.1 + j2.8</td>
+<td>2.14</td>
+</tr>
+<tr>
+<td>0.49</td>
+<td>87.0 + j27.9</td>
+<td>2.18</td>
+</tr>
+</tbody>
+</table>
+<h3 id="33-dielectric-sphere-mathplaceholder17end-mathplaceholder18end-mie-05358">3.3 Dielectric sphere, $\varepsilon_r=4$, $ka=1$ (Mie: 0.5358)</h3>
+<table>
+<thead>
+<tr>
+<th>Subdivision</th>
+<th>RWG edges</th>
+<th>$\sigma/\pi a^2$</th>
+<th>error</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>120</td>
+<td>0.4596</td>
+<td>−14 %</td>
+</tr>
+<tr>
+<td>2</td>
+<td>480</td>
+<td>0.5168</td>
+<td>−3.5 %</td>
+</tr>
+<tr>
+<td>3</td>
+<td>1920</td>
+<td>0.5311</td>
+<td>−0.9 %</td>
+</tr>
+</tbody>
+</table>
+<h3 id="34-air-patch-lens">3.4 Air patch + lens</h3>
+<p>Geometry (λ = 1 m at 300 MHz): patch 0.40×0.30 λ at height 0.05 λ over a 0.5×0.4 λ ground plate, probe at <code>x = −0.1 λ</code> (strip 0.05 λ wide), delta gap at mid-height; sphere lens radius 0.3 λ centred at <code>z = 0.45 λ</code>; lens mesh subdivision 1 (80 triangles); total 340 triangles / 477 RWG edges + 120 M-unknowns.</p>
+<table>
+<thead>
+<tr>
+<th>f</th>
+<th>Case</th>
+<th>Zin (Ω)</th>
+<th>Gain(+z)</th>
+<th>$P_{\rm rad}/P_{\rm in}$</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>300 MHz</td>
+<td>patch alone</td>
+<td>49.32 + j125.68</td>
+<td>7.68 dBi</td>
+<td>1.000</td>
+</tr>
+<tr>
+<td>300 MHz</td>
+<td>lens, $\varepsilon_r=1$</td>
+<td>49.62 + j126.17</td>
+<td>7.68 dBi</td>
+<td>1.000</td>
+</tr>
+<tr>
+<td>300 MHz</td>
+<td>lens, $\varepsilon_r=2.5$</td>
+<td>56.50 + j113.89</td>
+<td>9.75 dBi</td>
+<td>1.000</td>
+</tr>
+<tr>
+<td>318 MHz</td>
+<td>patch alone</td>
+<td>218.76 − j1.84</td>
+<td>8.11 dBi</td>
+<td>1.000</td>
+</tr>
+<tr>
+<td>318 MHz</td>
+<td>lens, $\varepsilon_r=1$</td>
+<td>218.63 − j4.75</td>
+<td>8.10 dBi</td>
+<td>1.000</td>
+</tr>
+<tr>
+<td>318 MHz</td>
+<td>lens, $\varepsilon_r=2.5$</td>
+<td>171.85 + j49.23</td>
+<td>10.03 dBi</td>
+<td>1.000</td>
+</tr>
+</tbody>
+</table>
+<p>Patch frequency sweep (no lens): <code>Re Zin</code> peaks ≈190 Ω and <code>Im Zin</code> crosses zero at ≈316–320 MHz; gain flattens at ≈8.1 dBi.</p>
+<p><strong>Analytic cross-check (cavity model with Hammerstad fringing).</strong> With $W/h=6$ and $\varepsilon_e\approx1$,</p>
+<p>$$\frac{\Delta L}{h}=0.412\,\frac{(\varepsilon_e+0.3)(W/h+0.264)}{(\varepsilon_e-0.258)(W/h+0.8)}\approx0.665\ \Rightarrow\ \Delta L\approx0.033\lambda,$$</p>
+<p>$$L_{\rm eff}=0.4\lambda+2\Delta L\approx0.4665\lambda,\qquad f_{\rm res}=\frac{c}{2L_{\rm eff}}\approx321\ \text{MHz}.$$</p>
+<p>Solver: about 316–320 MHz (the probe inductance pulls it slightly lower).</p>
+<h3 id="what-these-checks-do-not-establish">What these checks do <em>not</em> establish</h3>
+<ul>
+<li>The patch impedance is not validated against an independent full-wave solver, only against a textbook model. The strip-dipole impedance is a consistency check, not a benchmark (thin-wire theory differs from strip + delta gap).</li>
+<li>The delta-gap input impedance is mesh-dependent.</li>
+<li>The coarse lens (≈0.26 λ_d edges) gives only indicative gain numbers.</li>
+</ul>
+<h2 id="4-the-three-real-bugs-and-how-each-was-caught">4. The three real bugs and how each was caught</h2>
+<table>
+<thead>
+<tr>
+<th>Bug</th>
+<th>Symptom</th>
+<th>Why it was caught</th>
+<th>Lesson</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Mie $Q_{\rm back}$ normalisation $\pi/x^2$ instead of $1/x^2$</td>
+<td>Reference value 11.43, solver ≈ 3.5</td>
+<td>The solver <em>converged to a different number</em> than the reference: the Mie value contradicted the known <code>Q_back ≈ 3.6</code> at <code>ka=1</code>.</td>
+<td>Sanity-check the reference against a known value too.</td>
+</tr>
+<tr>
+<td>Delta-gap used $V$ instead of $V\,l$ (and current $c$ instead of $c\,l$)</td>
+<td><code>Zin = 0.0 Ω</code>, but gain still looked right</td>
+<td>Gain is invariant under an overall current scale, so it cannot catch a feed scaling error. Impedance can.</td>
+<td>Test <strong>absolute</strong> quantities (impedance, power), not only normalised ones.</td>
+</tr>
+<tr>
+<td>Rust far field used $\mathbf L\times\hat r$ where $\hat r\times\mathbf L$ is required (magnetic term sign)</td>
+<td>Rust dielectric sphere: 4.2 vs Python 0.46</td>
+<td>The Mie reference in the same run was correct, so the failure localised to the solver path; the Python/Rust mismatch pointed at the far field, since the matrix assembly matched.</td>
+<td>Compare ports against the reference <em>stage by stage</em> (matrix → solution → far field).</td>
+</tr>
+</tbody>
+</table>
+<h2 id="5-how-to-use-the-tests">5. How to use the tests</h2>
+<ul>
+<li><code>python3 Python/Validation/PecSphereRcs.py 1.0</code> (≈18 s)</li>
+<li><code>python3 Python/Validation/PlateDipole.py</code> (&lt;1 s)</li>
+<li><code>python3 Python/Validation/DielectricSphereRcs.py 1.0 4.0 1 2</code> (≈3.5 min)</li>
+<li><code>python3 Python/Validation/AirPatchLens.py</code> (≈2 min)</li>
+<li><code>python3 Python/Validation/TunePatch.py 310 320 330</code> (frequency sweep, ≈1 min per 4 freqs)</li>
+<li>Rust: <code>cd Rust &amp;&amp; cargo run --release --bin &lt;PecSphereRcs|PlateDipole|DielectricSphereRcs|AirPatchLens&gt; [args]</code></li>
+</ul>
+<p>Regression rule when refactoring: <strong>every number in §3 must reproduce to the printed digits.</strong></p>
+</main>
+<script src="Katex/katex.min.js"></script><script src="Katex/auto-render.min.js"></script>
+<script>renderMathInElement(document.body, {delimiters: [
+  {left: "$$", right: "$$", display: true}, {left: "$", right: "$", display: false}],
+  ignoredTags: ["script", "style", "textarea", "pre", "code"]});</script>
+</body></html>

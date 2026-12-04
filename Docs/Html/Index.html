@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EMSolver documentation - EMSolver docs</title>
+<link rel="stylesheet" href="Katex/katex.min.css"><style>
+:root { --bg:#ffffff; --fg:#1f2328; --muted:#59636e; --border:#d1d9e0; --code:#f6f8fa; --link:#0969da; --nav:#f6f8fa; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg:#0d1117; --fg:#e6edf3; --muted:#9198a1; --border:#30363d; --code:#161b22; --link:#4493f8; --nav:#161b22; }
+}
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--fg);
+       font:16px/1.6 -apple-system,"Segoe UI",Helvetica,Arial,sans-serif; }
+nav { position:sticky; top:0; background:var(--nav); border-bottom:1px solid var(--border);
+      padding:.6rem 1rem; display:flex; flex-wrap:wrap; gap:1rem; z-index:10; }
+nav a { color:var(--muted); text-decoration:none; font-weight:500; }
+nav a:hover, nav a.current { color:var(--link); }
+main { max-width:60rem; margin:0 auto; padding:1.5rem 1.25rem 4rem; }
+h1,h2,h3,h4 { line-height:1.25; margin-top:2rem; }
+h1,h2 { border-bottom:1px solid var(--border); padding-bottom:.3rem; }
+a { color:var(--link); }
+code { background:var(--code); padding:.15em .35em; border-radius:4px;
+       font:0.88em ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
+pre { background:var(--code); border:1px solid var(--border); border-radius:6px;
+      padding:.9rem 1rem; overflow-x:auto; line-height:1.45; }
+pre code { background:none; padding:0; font-size:.85em; }
+table { border-collapse:collapse; display:block; overflow-x:auto; margin:1rem 0; }
+th,td { border:1px solid var(--border); padding:.4rem .75rem; text-align:left; vertical-align:top; }
+th { background:var(--code); }
+blockquote { margin:1rem 0; padding:0 1rem; color:var(--muted); border-left:4px solid var(--border); }
+hr { border:0; border-top:1px solid var(--border); }
+</style></head>
+<body><nav><a href="Index.html" class="current">Index</a><a href="Physics.html">Physics</a><a href="Discretisation.html">Discretisation</a><a href="Numerics.html">Numerics</a><a href="Validation.html">Validation</a><a href="CodeMap.html">CodeMap</a><a href="Exercises.html">Exercises</a></nav><main>
+<h1 id="emsolver-documentation">EMSolver documentation</h1>
+<p>A boundary-element (surface integral equation, "method of moments") solver for
+<strong>PEC antennas + homogeneous dielectric bodies</strong> (a probe-fed patch with a dielectric lens in front).
+A readable <strong>Python reference</strong> (<code>Python/</code>) and a fast <strong>Rust port</strong> (<code>Rust/</code>) that reproduces the Python numbers to the printed digits.</p>
+<h2 id="reading-order">Reading order</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>File</th>
+<th>What it gives you</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td><a href="Physics.html">Physics.md</a></td>
+<td>Conventions, equivalence principle, EFIE, PMCHWT, coupled PEC+dielectric system, far field, gain, RCS, feed model. Every equation the code implements, with derivations.</td>
+</tr>
+<tr>
+<td>2</td>
+<td><a href="Discretisation.html">Discretisation.md</a></td>
+<td>Meshes, RWG basis functions, Galerkin testing, local→global assembly, junction edges, unknown ordering, block structure.</td>
+</tr>
+<tr>
+<td>3</td>
+<td><a href="Numerics.html">Numerics.md</a></td>
+<td>Quadrature, singularity extraction (full derivation of the analytic 1/R integrals), the K operator and its near-singular treatment, near/far classification, vectorisation, solve, cost, accuracy rules.</td>
+</tr>
+<tr>
+<td>4</td>
+<td><a href="Validation.html">Validation.md</a></td>
+<td>Every test, the reference it uses (Mie, cavity model, power balance), the expected numbers, the three real bugs and how each was caught.</td>
+</tr>
+<tr>
+<td>5</td>
+<td><a href="CodeMap.html">CodeMap.md</a></td>
+<td>Module-by-module guide, Python↔Rust correspondence, naming conventions, data layout, known limits.</td>
+</tr>
+<tr>
+<td>6</td>
+<td><a href="Exercises.html">Exercises.md</a></td>
+<td>Staged exercises (derive → implement → test → break it) designed so that doing them in order lets you rebuild the whole solver independently. Includes answers/hints and target numbers.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="notation-used-throughout">Notation used throughout</h2>
+<table>
+<thead>
+<tr>
+<th>Symbol</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>$\omega,\ f$</td>
+<td>angular frequency, frequency; $k=\omega\sqrt{\mu\varepsilon}$, $\eta=\sqrt{\mu/\varepsilon}$</td>
+</tr>
+<tr>
+<td>$G(R)=\dfrac{e^{-jkR}}{4\pi R}$</td>
+<td>free-space scalar Green's function, $R=\lvert\mathbf r-\mathbf r'\rvert$</td>
+</tr>
+<tr>
+<td>$S$</td>
+<td>the union of all surfaces (PEC sheets and dielectric boundaries)</td>
+</tr>
+<tr>
+<td>$\hat n$</td>
+<td>unit normal, <strong>outward</strong> from a dielectric body</td>
+</tr>
+<tr>
+<td>$\mathbf J,\ \mathbf M$</td>
+<td>electric / magnetic surface current densities (A/m, V/m)</td>
+</tr>
+<tr>
+<td>$T,\ p,\ q$</td>
+<td>a triangle; $p,q$ index triangles</td>
+</tr>
+<tr>
+<td>$m,\ n$</td>
+<td>index basis functions</td>
+</tr>
+<tr>
+<td>$A_p,\ l_m$</td>
+<td>triangle area, edge length</td>
+</tr>
+<tr>
+<td>$\mathbf v_a$</td>
+<td>vertex $a\in\{0,1,2\}$ of a triangle ("local vertex")</td>
+</tr>
+<tr>
+<td>$\mathbf f_m$</td>
+<td>RWG basis function</td>
+</tr>
+<tr>
+<td>$Z,\ Y,\ K$</td>
+<td>EFIE-type operators (Physics §5)</td>
+</tr>
+</tbody>
+</table>
+<p>Time convention is $e^{+j\omega t}$ everywhere (engineering convention). <strong>Mixing in the $e^{-i\omega t}$ convention (used by many Mie references) flips the sign of every imaginary part</strong>; magnitudes such as RCS are unaffected.</p>
+<h2 id="viewing-the-documentation">Viewing the documentation</h2>
+<p>The equations are LaTeX (<code>$...$</code> inline, <code>$$...$$</code> display). They render on GitHub and in the HTML pages built by <code>python3 BuildHtml.py</code> (offline, via the bundled KaTeX). In a plain terminal viewer (<code>glow</code>, <code>bat</code>) they show as raw LaTeX; use the HTML pages for the nicely typeset version. <code>node CheckMath.js</code> validates every formula.</p>
+<h2 id="repository-layout">Repository layout</h2>
+<pre><code>EMSolver/
+├── Docs/                      this documentation
+├── Python/
+│   ├── Bem/                   Quadrature, Mesh, Rwg, Assembly, Efie, Feed, Pmchwt, Coupled, FarField
+│   └── Validation/            PecSphereRcs, PlateDipole, DielectricSphereRcs, AirPatchLens, TunePatch
+└── Rust/
+    ├── Cargo.toml
+    └── Src/                   Vec3, Quadrature, Mesh, Rwg, Efie, FarField, Feed, Pmchwt, Coupled
+        └── Bin/               PecSphereRcs, PlateDipole, DielectricSphereRcs, AirPatchLens
+</code></pre>
+<p>Names follow the organisation conventions: UpperCamelCase for files/folders/classes, camelCase for functions and variables, UPPER_CASE for constants.</p>
+</main>
+<script src="Katex/katex.min.js"></script><script src="Katex/auto-render.min.js"></script>
+<script>renderMathInElement(document.body, {delimiters: [
+  {left: "$$", right: "$$", display: true}, {left: "$", right: "$", display: false}],
+  ignoredTags: ["script", "style", "textarea", "pre", "code"]});</script>
+</body></html>

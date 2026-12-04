@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Physics - EMSolver docs</title>
+<link rel="stylesheet" href="Katex/katex.min.css"><style>
+:root { --bg:#ffffff; --fg:#1f2328; --muted:#59636e; --border:#d1d9e0; --code:#f6f8fa; --link:#0969da; --nav:#f6f8fa; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg:#0d1117; --fg:#e6edf3; --muted:#9198a1; --border:#30363d; --code:#161b22; --link:#4493f8; --nav:#161b22; }
+}
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--fg);
+       font:16px/1.6 -apple-system,"Segoe UI",Helvetica,Arial,sans-serif; }
+nav { position:sticky; top:0; background:var(--nav); border-bottom:1px solid var(--border);
+      padding:.6rem 1rem; display:flex; flex-wrap:wrap; gap:1rem; z-index:10; }
+nav a { color:var(--muted); text-decoration:none; font-weight:500; }
+nav a:hover, nav a.current { color:var(--link); }
+main { max-width:60rem; margin:0 auto; padding:1.5rem 1.25rem 4rem; }
+h1,h2,h3,h4 { line-height:1.25; margin-top:2rem; }
+h1,h2 { border-bottom:1px solid var(--border); padding-bottom:.3rem; }
+a { color:var(--link); }
+code { background:var(--code); padding:.15em .35em; border-radius:4px;
+       font:0.88em ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
+pre { background:var(--code); border:1px solid var(--border); border-radius:6px;
+      padding:.9rem 1rem; overflow-x:auto; line-height:1.45; }
+pre code { background:none; padding:0; font-size:.85em; }
+table { border-collapse:collapse; display:block; overflow-x:auto; margin:1rem 0; }
+th,td { border:1px solid var(--border); padding:.4rem .75rem; text-align:left; vertical-align:top; }
+th { background:var(--code); }
+blockquote { margin:1rem 0; padding:0 1rem; color:var(--muted); border-left:4px solid var(--border); }
+hr { border:0; border-top:1px solid var(--border); }
+</style></head>
+<body><nav><a href="Index.html">Index</a><a href="Physics.html" class="current">Physics</a><a href="Discretisation.html">Discretisation</a><a href="Numerics.html">Numerics</a><a href="Validation.html">Validation</a><a href="CodeMap.html">CodeMap</a><a href="Exercises.html">Exercises</a></nav><main>
+<h1 id="physics">Physics</h1>
+<p>Everything here is derived for <strong>time-harmonic fields, $e^{+j\omega t}$</strong>, in <strong>piecewise-homogeneous, isotropic, linear</strong> media.</p>
+<h2 id="1-maxwells-equations-with-equivalent-sources">1. Maxwell's equations with equivalent sources</h2>
+<p>In a medium $(\varepsilon,\mu)$ with electric current $\mathbf J$ and fictitious magnetic current $\mathbf M$:</p>
+<p>$$\nabla\times\mathbf E=-j\omega\mu\,\mathbf H-\mathbf M,\qquad \nabla\times\mathbf H=j\omega\varepsilon\,\mathbf E+\mathbf J .$$</p>
+<p>$\mathbf M$ has no physical existence; it is a bookkeeping device (§3).</p>
+<h3 id="potentials">Potentials</h3>
+<p>For sources in an unbounded homogeneous medium (wavenumber $k=\omega\sqrt{\mu\varepsilon}$, $G=e^{-jkR}/4\pi R$, $R=\lvert\mathbf r-\mathbf r'\rvert$):</p>
+<p>$$\mathbf A=\mu\!\int G\,\mathbf J\,dS',\qquad \mathbf F=\varepsilon\!\int G\,\mathbf M\,dS',\qquad
+\phi_e=\frac{1}{\varepsilon}\!\int G\,\rho_e\,dS',\quad \rho_e=-\frac{\nabla'_s\!\cdot\mathbf J}{j\omega}$$</p>
+<p>$$\mathbf E=-j\omega\mathbf A-\nabla\phi_e-\frac{1}{\varepsilon}\nabla\times\mathbf F,\qquad
+\mathbf H=-j\omega\mathbf F-\nabla\phi_m+\frac{1}{\mu}\nabla\times\mathbf A .$$</p>
+<p>In the code the material constants are folded into the operators of §5, so "$\mathbf A$" there means the <em>unscaled</em> integral $\int G\mathbf J$.</p>
+<h2 id="2-boundary-conditions-and-the-radiation-condition">2. Boundary conditions and the radiation condition</h2>
+<ul>
+<li>On a <strong>PEC</strong> surface the tangential total field vanishes: $\hat n\times\mathbf E=0$. A PEC surface carries $\mathbf J=\hat n\times\mathbf H$.</li>
+<li>On a <strong>dielectric</strong> interface, tangential $\mathbf E$ and $\mathbf H$ are continuous.</li>
+<li>The free-space Green's function $e^{-jkR}/4\pi R$ already satisfies the <strong>radiation condition</strong>. This is the key advantage of a boundary-integral solver: no absorbing boundary, no volume mesh, and the far field is a direct integral over the surface currents.</li>
+</ul>
+<h2 id="3-equivalence-principle-why-surface-currents-are-enough">3. Equivalence principle (why surface currents are enough)</h2>
+<p>Take a dielectric body with boundary $S$ and outward normal $\hat n$. Define the equivalent currents on $S$</p>
+<p>$$\mathbf J=\hat n\times\mathbf H,\qquad \mathbf M=-\hat n\times\mathbf E\qquad(\text{fields evaluated on }S).$$</p>
+<ul>
+<li><strong>Outside:</strong> the exterior field is the incident field plus the field radiated by $(\mathbf J,\mathbf M)$ in the <em>exterior</em> medium $(\varepsilon_0,\mu_0)$. Inside the body these currents radiate zero total field.</li>
+<li><strong>Inside:</strong> the interior field equals the field radiated by $(-\mathbf J,-\mathbf M)$ in the <em>interior</em> medium $(\varepsilon_1,\mu_1)$, with zero field outside. (The interior region's own outward normal is $-\hat n$.)</li>
+</ul>
+<p>So one pair $(\mathbf J,\mathbf M)$ on $S$ lives in two media. The two PMCHWT equations (§6) force the tangential fields to be consistent on both sides.</p>
+<h2 id="4-jump-relations-and-the-12-terms-needed-for-6">4. Jump relations and the "½" terms (needed for §6)</h2>
+<p>When the observation point approaches the surface, the curl operators give a principal-value (PV) integral plus a local term:</p>
+<p>$$\nabla\times\mathbf A_{\mathbf J}\;\longrightarrow\;\mathrm{PV}\!\int\nabla G\times\mathbf J\,dS'\;\pm\;\tfrac12\,\mathbf J\times\hat n\qquad(+\text{ outside},\;-\text{ inside}).$$</p>
+<p>The same holds for the $\mathbf E$-field of $\mathbf M$. <strong>The ½ terms from the exterior limit (medium 0) and the interior limit (medium 1) cancel exactly.</strong> That is why the PMCHWT matrix contains only PV integrals, and why the $K$ operator in the code has no identity term. (Exercise 3.4 asks you to prove this.)</p>
+<h2 id="5-the-operators">5. The operators</h2>
+<p>Test everything with the same RWG functions $\mathbf f_m$ (see Discretisation). With $\langle\mathbf u,\mathbf v\rangle=\int_S\mathbf u\cdot\mathbf v\,dS$, define for a medium $(\mu,\varepsilon,k)$:</p>
+<p>$$Z_{mn}=j\omega\mu\Big\langle\mathbf f_m,\!\int G\,\mathbf f_n\Big\rangle-\frac{j}{\omega\varepsilon}\Big\langle\nabla\!\cdot\mathbf f_m,\!\int G\,\nabla\!\cdot\mathbf f_n\Big\rangle$$</p>
+<p>$$Y_{mn}=j\omega\varepsilon\Big\langle\mathbf f_m,\!\int G\,\mathbf f_n\Big\rangle-\frac{j}{\omega\mu}\Big\langle\nabla\!\cdot\mathbf f_m,\!\int G\,\nabla\!\cdot\mathbf f_n\Big\rangle$$</p>
+<p>$$K_{mn}=\Big\langle\mathbf f_m,\;\mathrm{PV}\!\!\int\nabla G\times\mathbf f_n\,dS'\Big\rangle,\qquad
+\nabla G=g_k(R)\,(\mathbf r-\mathbf r'),\quad g_k(R)=-\frac{(1+jkR)\,e^{-jkR}}{4\pi R^{3}} .$$</p>
+<p>The four consequences of the potential formulas:</p>
+<p>$$\langle\mathbf f,\mathbf E[\mathbf J]\rangle=-Z\mathbf J,\qquad
+\langle\mathbf f,\mathbf E[\mathbf M]\rangle=-K\mathbf M,\qquad
+\langle\mathbf f,\mathbf H[\mathbf J]\rangle=+K\mathbf J,\qquad
+\langle\mathbf f,\mathbf H[\mathbf M]\rangle=-Y\mathbf M .$$</p>
+<p><strong>Why $Z$ has two terms.</strong> $\mathbf E=-j\omega\mathbf A-\nabla\phi$. Testing $-\nabla\phi$ with $\mathbf f$ and integrating by parts on the surface (the RWG normal component vanishes on the boundary of its support) gives $+\langle\nabla\!\cdot\mathbf f,\phi\rangle$. With $\phi=\frac{j}{\omega\varepsilon}\int G\,\nabla'\!\cdot\mathbf J$ this produces the second term with the minus sign shown.</p>
+<p><strong>Why $Y$ is $Z$ with $\mu\leftrightarrow\varepsilon$.</strong> Duality: $\mathbf E\to\mathbf H,\ \mathbf H\to-\mathbf E,\ \mathbf J\to\mathbf M,\ \mathbf M\to-\mathbf J,\ \varepsilon\leftrightarrow\mu$. For the same medium, $Y=Z/\eta^2$.</p>
+<h2 id="6-scattering-by-one-homogeneous-dielectric-body-pmchwt">6. Scattering by one homogeneous dielectric body: PMCHWT</h2>
+<p>Enforce continuity of tangential $\mathbf E$ and $\mathbf H$ across $S$ using the equivalence picture of §3. Evaluate the exterior fields from the outside and the interior fields from the inside; after the ½ cancellation:</p>
+<p>$$\sum_{i=0,1}\big[Z_i\mathbf J+K_i\mathbf M\big]=\langle\mathbf f,\mathbf E^{\rm inc}\rangle,\qquad
+\sum_{i=0,1}\big[-K_i\mathbf J+Y_i\mathbf M\big]=\langle\mathbf f,\mathbf H^{\rm inc}\rangle,$$</p>
+<p>or as a block matrix (exactly <code>fillPmchwt</code>):</p>
+<p>$$\begin{bmatrix} Z_0+Z_1 &amp; K_0+K_1\\[2pt] -(K_0+K_1) &amp; Y_0+Y_1\end{bmatrix}
+\begin{bmatrix}\mathbf J\\ \mathbf M\end{bmatrix}=
+\begin{bmatrix}\langle\mathbf f,\mathbf E^{\rm inc}\rangle\\ \langle\mathbf f,\mathbf H^{\rm inc}\rangle\end{bmatrix}.$$</p>
+<p>Notes:</p>
+<ul>
+<li>$i=0$ uses $(\mu_0,\varepsilon_0,k_0)$; $i=1$ uses $(\mu_0\mu_r,\ \varepsilon_0\varepsilon_r,\ k_1=k_0\sqrt{\mu_r\varepsilon_r})$.</li>
+<li>Both rows are tested with $\mathbf f_m$ (not $\hat n\times\mathbf f_m$). This is the classical Galerkin PMCHWT; it is a <em>first-kind</em> equation, so the condition number grows with mesh refinement.</li>
+<li>Plane-wave excitation: $\mathbf E^{\rm inc}=\mathbf e_0\,e^{-jk_0\hat k\cdot\mathbf r}$, $\ \mathbf H^{\rm inc}=\dfrac{\hat k\times\mathbf e_0}{\eta_0}e^{-jk_0\hat k\cdot\mathbf r}$.</li>
+<li>For a <strong>lossless</strong> body there is no absorption: the scattered power equals the power removed from the incident beam. For PEC bodies set $\mathbf M\equiv0$, drop the $\mathbf H$ row, and the $\mathbf E$ row alone (the EFIE, §7) remains.</li>
+</ul>
+<h2 id="7-pec-bodies-efie">7. PEC bodies: EFIE</h2>
+<p>On a PEC, $\mathbf E^{\rm inc}+\mathbf E^{\rm scat}=0$ tangentially, with $\mathbf E^{\rm scat}=\mathbf E[\mathbf J]$. Testing with $\mathbf f$:</p>
+<p>$$Z\,\mathbf J=\langle\mathbf f,\mathbf E^{\rm inc}\rangle\qquad(Z\text{ from Sec. 5, exterior medium}).$$</p>
+<p>PEC sheets (patch, ground plate, probe) are open surfaces. A thin sheet carries one current $\mathbf J$ (the sum of top and bottom face currents); RWG on open surfaces is standard.</p>
+<h2 id="8-the-coupled-system-pec-antenna-plus-a-separate-dielectric-lens">8. The coupled system: PEC antenna plus a separate dielectric lens</h2>
+<p>Unknowns: $\mathbf J_P$ on the PEC edges, and $\mathbf J_L,\mathbf M_L$ on the lens edges. All interactions between the two bodies go through the exterior medium; only the lens interior uses medium 1. Blocks, with rows labelled by region:</p>
+<p>$$\begin{aligned}
+\text{PEC rows (E):}\quad &amp; Z^0_{PP}\mathbf J_P+Z^0_{PL}\mathbf J_L+K^0_{PL}\mathbf M_L=\mathbf V^E_P\\
+\text{lens rows (E):}\quad &amp; Z^0_{LP}\mathbf J_P+(Z^0+Z^1)_{LL}\mathbf J_L+(K^0+K^1)_{LL}\mathbf M_L=\mathbf V^E_L\\
+\text{lens rows (H):}\quad &amp; -K^0_{LP}\mathbf J_P-(K^0+K^1)_{LL}\mathbf J_L+(Y^0+Y^1)_{LL}\mathbf M_L=\mathbf V^H_L
+\end{aligned}$$</p>
+<ul>
+<li>The PEC and the lens interact <strong>only through medium 0</strong> (the $Z^0,K^0$ cross blocks). $Z^1,K^1,Y^1$ exist only between lens edges.</li>
+<li>Excitation: for an antenna problem $\mathbf V^E_P$ is a delta-gap voltage (§10) and $\mathbf V^E_L=\mathbf V^H_L=0$.</li>
+<li><strong>Limitation:</strong> the PEC and dielectric surfaces must not touch (no PEC–dielectric junction). A thin dielectric substrate under the patch is the standard next step and needs a junction basis.</li>
+</ul>
+<h2 id="9-far-field-rcs-gain-power">9. Far field, RCS, gain, power</h2>
+<p>With the phase advance $e^{+jk\,\hat r\cdot\mathbf r'}$, define</p>
+<p>$$\mathbf N(\hat r)=\!\int\mathbf J(\mathbf r')\,e^{jk\hat r\cdot\mathbf r'}dS',\qquad
+\mathbf L(\hat r)=\!\int\mathbf M(\mathbf r')\,e^{jk\hat r\cdot\mathbf r'}dS',$$</p>
+<p>$$r\,\mathbf E_{\rm far}(\hat r)=-\,\frac{jk}{4\pi}\Big[\eta_0\big(\mathbf N-\hat r(\hat r\cdot\mathbf N)\big)-\hat r\times\mathbf L\Big]\qquad(\text{the factor }e^{-jkr}\text{ dropped}).$$</p>
+<p><em>Derivation sketch.</em> The far field of $\mathbf A$ is $\mu\,\frac{e^{-jkr}}{4\pi r}\mathbf N$ and only its transverse part radiates; $\mathbf E=-j\omega\mathbf A_t$ gives the first term (using $\omega\mu=k\eta$). The $-\nabla\times\mathbf F$ term becomes $+jk\,\hat r\times\mathbf F$ in the far zone.</p>
+<p>Derived quantities:</p>
+<p>$$U(\hat r)=\frac{\lvert r\mathbf E_{\rm far}\rvert^{2}}{2\eta_0},\qquad
+G(\hat r)=\frac{4\pi U(\hat r)}{P_{\rm in}},\qquad
+P_{\rm in}=\tfrac12\,\mathrm{Re}\,(V I^{*}),\qquad
+P_{\rm rad}=\oint U\,d\Omega,$$</p>
+<p>$$\sigma(\hat r)=4\pi\,\frac{\lvert r\mathbf E_{\rm far}\rvert^{2}}{\lvert\mathbf E^{\rm inc}\rvert^{2}},\qquad
+\sigma_{\rm mono}=\sigma(-\hat k).$$</p>
+<ul>
+<li>$P_{\rm rad}$ is evaluated by Gauss–Legendre quadrature in $\cos\theta$ times a uniform grid in $\phi$.</li>
+<li><strong>Power balance</strong> $P_{\rm rad}/P_{\rm in}=1$ (to about 3 digits) for a lossless antenna is a strong consistency test of the <em>entire</em> solve, including cross blocks that no analytic reference covers.</li>
+</ul>
+<h2 id="10-feed-model-delta-gap">10. Feed model: delta gap</h2>
+<p>A voltage source $V$ across a gap of vanishing width on a mesh edge is modelled by an impressed field $\mathbf E^{\rm imp}=V\,\delta_{\rm gap}\,\hat g$. Testing with an RWG whose reference edge is the gap edge gives</p>
+<p>$$V_m=\int\mathbf f_m\cdot\mathbf E^{\rm imp}\,dS=V\,l_m\qquad(\text{since }\mathbf f_m\cdot\hat n=1\text{ on its own edge}),$$</p>
+<p>and the terminal current is the flux of $\mathbf J$ through the edge, $I=c_m l_m$ ($c_m$ is the RWG coefficient). Hence</p>
+<p>$$Z_{\rm in}=\frac{V}{I}=\frac{V}{\sum_{\rm gap}s_m c_m l_m},$$</p>
+<p>where $s_m=\pm1$ makes the current point the same way as the voltage. When the gap spans several parallel edges, all driven with the same $V$, their currents add.</p>
+<p><strong>Mesh dependence.</strong> A delta gap on a coarse mesh bakes the gap capacitance and edge length into the result. Compare impedances across meshes only qualitatively, and prefer converged feeds for design.</p>
+<h2 id="11-why-bem-for-a-patch-plus-lens">11. Why BEM for a patch plus lens</h2>
+<ul>
+<li>Lens and substrate are piecewise homogeneous, so a boundary-only discretisation works. No PML, no volumetric lens mesh.</li>
+<li>Gain needs the far field and the input power; both are direct surface integrals.</li>
+<li><strong>Cost:</strong> dense $O(N^2)$ memory and $O(N^3)$ direct solve, practical to a few thousand unknowns on a laptop. Larger lenses need acceleration (ACA, MLFMM), which is future work.</li>
+<li><strong>When BEM is the wrong tool:</strong> inhomogeneous (GRIN) lenses (use FEM or a volume integral equation) and electrically very large lenses (use physical-optics/SBR hybrids).</li>
+</ul>
+</main>
+<script src="Katex/katex.min.js"></script><script src="Katex/auto-render.min.js"></script>
+<script>renderMathInElement(document.body, {delimiters: [
+  {left: "$$", right: "$$", display: true}, {left: "$", right: "$", display: false}],
+  ignoredTags: ["script", "style", "textarea", "pre", "code"]});</script>
+</body></html>
