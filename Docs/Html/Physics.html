@@ -28,14 +28,66 @@ th,td { border:1px solid var(--border); padding:.4rem .75rem; text-align:left; v
 th { background:var(--code); }
 blockquote { margin:1rem 0; padding:0 1rem; color:var(--muted); border-left:4px solid var(--border); }
 hr { border:0; border-top:1px solid var(--border); }
+img { max-width:100%; height:auto; display:block; margin:1rem auto; background:#ffffff; border-radius:6px; }
 </style></head>
 <body><nav><a href="Index.html">Index</a><a href="Physics.html" class="current">Physics</a><a href="Discretisation.html">Discretisation</a><a href="Numerics.html">Numerics</a><a href="Validation.html">Validation</a><a href="CodeMap.html">CodeMap</a><a href="Exercises.html">Exercises</a></nav><main>
 <h1 id="physics">Physics</h1>
 <p>Everything here is derived for <strong>time-harmonic fields, $e^{+j\omega t}$</strong>, in <strong>piecewise-homogeneous, isotropic, linear</strong> media.</p>
+<h2 id="0-the-problem-in-one-picture">0. The problem in one picture</h2>
+<p><img alt="Problem setup: PEC antenna and dielectric lens in free space" src="Images/PhysicsProblemSetup.svg" /></p>
+<p><em>Side view of the problem the solver is built for. Medium 0 (free space) fills all of space except the lens interior, medium 1. The metal parts (patch, ground plate, probe) are infinitely thin PEC sheets that carry only an electric surface current $\mathbf J_P$. The lens boundary carries both $\mathbf J_L$ and $\mathbf M_L$. The structure is driven either by a delta-gap voltage on the probe (antenna mode) or by an incident plane wave (scattering mode).</em></p>
+<p>The rest of this page follows the path from this picture to a matrix equation:</p>
+<table>
+<thead>
+<tr>
+<th>Step</th>
+<th>Section</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Write the fields of surface currents</td>
+<td>§1</td>
+<td>potentials $\mathbf A,\mathbf F,\phi_e,\phi_m$</td>
+</tr>
+<tr>
+<td>State what must hold on each surface</td>
+<td>§2</td>
+<td>$\hat n\times\mathbf E=0$ on PEC; continuity on the lens</td>
+</tr>
+<tr>
+<td>Replace each region by currents on its boundary</td>
+<td>§3</td>
+<td>one $(\mathbf J,\mathbf M)$ pair per dielectric surface</td>
+</tr>
+<tr>
+<td>Take the observation point onto the surface</td>
+<td>§4</td>
+<td>the ½ terms, and why they cancel</td>
+</tr>
+<tr>
+<td>Test with basis functions</td>
+<td>§5</td>
+<td>the $Z$, $Y$, $K$ operators</td>
+</tr>
+<tr>
+<td>Assemble per body type</td>
+<td>§6–§8</td>
+<td>PMCHWT, EFIE, coupled block system</td>
+</tr>
+<tr>
+<td>Post-process</td>
+<td>§9–§10</td>
+<td>far field, gain, RCS, $Z_{\rm in}$</td>
+</tr>
+</tbody>
+</table>
 <h2 id="1-maxwells-equations-with-equivalent-sources">1. Maxwell's equations with equivalent sources</h2>
 <p>In a medium $(\varepsilon,\mu)$ with electric current $\mathbf J$ and fictitious magnetic current $\mathbf M$:</p>
 <p>$$\nabla\times\mathbf E=-j\omega\mu\,\mathbf H-\mathbf M,\qquad \nabla\times\mathbf H=j\omega\varepsilon\,\mathbf E+\mathbf J .$$</p>
-<p>$\mathbf M$ has no physical existence; it is a bookkeeping device (§3).</p>
+<p>$\mathbf M$ has no physical existence; it is a bookkeeping device (§3). Including it makes the equations symmetric under <strong>duality</strong> ($\mathbf E\to\mathbf H$, $\mathbf H\to-\mathbf E$, $\mathbf J\to\mathbf M$, $\mathbf M\to-\mathbf J$, $\varepsilon\leftrightarrow\mu$), which halves the derivation work: every formula for $\mathbf J$ has a mirror formula for $\mathbf M$.</p>
+<p>Taking the divergence of the curl equations gives the <strong>continuity equation</strong> $\nabla\cdot\mathbf J=-j\omega\rho_e$. On a surface this becomes $\nabla_s\cdot\mathbf J=-j\omega\rho_s$: wherever surface current converges, charge accumulates. The RWG basis (Discretisation §2) is built so that this charge is piecewise constant and finite.</p>
 <h3 id="potentials">Potentials</h3>
 <p>For sources in an unbounded homogeneous medium (wavenumber $k=\omega\sqrt{\mu\varepsilon}$, $G=e^{-jkR}/4\pi R$, $R=\lvert\mathbf r-\mathbf r'\rvert$):</p>
 <p>$$\mathbf A=\mu\!\int G\,\mathbf J\,dS',\qquad \mathbf F=\varepsilon\!\int G\,\mathbf M\,dS',\qquad
@@ -43,6 +95,8 @@ hr { border:0; border-top:1px solid var(--border); }
 <p>$$\mathbf E=-j\omega\mathbf A-\nabla\phi_e-\frac{1}{\varepsilon}\nabla\times\mathbf F,\qquad
 \mathbf H=-j\omega\mathbf F-\nabla\phi_m+\frac{1}{\mu}\nabla\times\mathbf A .$$</p>
 <p>In the code the material constants are folded into the operators of §5, so "$\mathbf A$" there means the <em>unscaled</em> integral $\int G\mathbf J$.</p>
+<p><strong>Physical reading.</strong> $\mathbf E$ has two parts: $-j\omega\mathbf A$ is the <em>inductive</em> field from the current itself, and $-\nabla\phi_e$ is the <em>capacitive</em> field from the charge that the current leaves behind. These two parts become the two terms of the $Z$ operator in §5, and their balance decides whether a structure looks inductive or capacitive at its feed.</p>
+<p><strong>The Green's function.</strong> $G$ is the field at $\mathbf r$ of a unit point source at $\mathbf r'$. It has a $1/R$ singularity when $\mathbf r\to\mathbf r'$; integrating it over triangles that touch or overlap is the main numerical difficulty, covered in <a href="Numerics.html">Numerics</a>. In a lossless medium $k$ is real, so $\lvert G\rvert$ decays as $1/R$ and the phase rotates by $2\pi$ per wavelength.</p>
 <h2 id="2-boundary-conditions-and-the-radiation-condition">2. Boundary conditions and the radiation condition</h2>
 <ul>
 <li>On a <strong>PEC</strong> surface the tangential total field vanishes: $\hat n\times\mathbf E=0$. A PEC surface carries $\mathbf J=\hat n\times\mathbf H$.</li>
@@ -56,10 +110,17 @@ hr { border:0; border-top:1px solid var(--border); }
 <li><strong>Outside:</strong> the exterior field is the incident field plus the field radiated by $(\mathbf J,\mathbf M)$ in the <em>exterior</em> medium $(\varepsilon_0,\mu_0)$. Inside the body these currents radiate zero total field.</li>
 <li><strong>Inside:</strong> the interior field equals the field radiated by $(-\mathbf J,-\mathbf M)$ in the <em>interior</em> medium $(\varepsilon_1,\mu_1)$, with zero field outside. (The interior region's own outward normal is $-\hat n$.)</li>
 </ul>
+<p><img alt="Equivalence principle: original, exterior and interior problems" src="Images/PhysicsEquivalence.svg" /></p>
+<p><em>(a) The real problem: two different media with fields $(\mathbf E_0,\mathbf H_0)$ outside and $(\mathbf E_1,\mathbf H_1)$ inside. (b) Exterior equivalent: fill the interior with medium 0 and declare the field there zero. The jump in tangential field across $S$ must then be supported by the currents $\mathbf J$, $\mathbf M$, which radiate in a homogeneous medium 0. (c) Interior equivalent: fill the exterior with medium 1 and declare the field there zero. Now the jump has the opposite sign, so the currents are $-\mathbf J$, $-\mathbf M$, radiating in a homogeneous medium 1.</em></p>
 <p>So one pair $(\mathbf J,\mathbf M)$ on $S$ lives in two media. The two PMCHWT equations (§6) force the tangential fields to be consistent on both sides.</p>
+<p><strong>Why this helps.</strong> Each equivalent problem is <em>homogeneous</em>, so its fields are integrals of the known free-space Green's function over $S$. The unknown field everywhere has been replaced by unknown currents on a surface: a 3D problem has become a 2D one. Because both equivalent problems use <em>the same</em> $\mathbf J$ and $\mathbf M$, tangential continuity across $S$ is built in. What remains is to demand that the null fields in (b) and (c) really are zero, which gives two equations for the two unknowns.</p>
+<p><strong>PEC as a special case.</strong> For a PEC body the interior field is zero to begin with, and $\hat n\times\mathbf E=0$ on $S$ forces $\mathbf M=0$. Only $\mathbf J$ remains, and only the exterior problem (b) is needed. This is the EFIE of §7.</p>
 <h2 id="4-jump-relations-and-the-12-terms-needed-for-6">4. Jump relations and the "½" terms (needed for §6)</h2>
 <p>When the observation point approaches the surface, the curl operators give a principal-value (PV) integral plus a local term:</p>
 <p>$$\nabla\times\mathbf A_{\mathbf J}\;\longrightarrow\;\mathrm{PV}\!\int\nabla G\times\mathbf J\,dS'\;\pm\;\tfrac12\,\mathbf J\times\hat n\qquad(+\text{ outside},\;-\text{ inside}).$$</p>
+<p><img alt="Jump term: the observation point approaching the surface from either side" src="Images/PhysicsJumpTerm.svg" /></p>
+<p><em>Split the surface integral into a small disc of radius $\delta$ around the point $\mathbf r_0$ being approached, plus everything else. The "everything else" part is smooth and tends to the principal value (PV) integral. The disc part does not vanish as $\delta\to0$: the field just above a sheet of current sees half of a $\nabla G$ "delta function", with a sign that depends on which side it sits.</em></p>
+<p>This is the surface analogue of a familiar fact: the magnetic field just above an infinite current sheet is $\tfrac12\mathbf J\times\hat n$, and just below it is $-\tfrac12\mathbf J\times\hat n$. The jump between the two, $\mathbf J\times\hat n$, is exactly the boundary condition $\hat n\times(\mathbf H_{\rm above}-\mathbf H_{\rm below})=\mathbf J$.</p>
 <p>The same holds for the $\mathbf E$-field of $\mathbf M$. <strong>The ½ terms from the exterior limit (medium 0) and the interior limit (medium 1) cancel exactly.</strong> That is why the PMCHWT matrix contains only PV integrals, and why the $K$ operator in the code has no identity term. (Exercise 3.4 asks you to prove this.)</p>
 <h2 id="5-the-operators">5. The operators</h2>
 <p>Test everything with the same RWG functions $\mathbf f_m$ (see Discretisation). With $\langle\mathbf u,\mathbf v\rangle=\int_S\mathbf u\cdot\mathbf v\,dS$, define for a medium $(\mu,\varepsilon,k)$:</p>
@@ -73,6 +134,7 @@ hr { border:0; border-top:1px solid var(--border); }
 \langle\mathbf f,\mathbf H[\mathbf J]\rangle=+K\mathbf J,\qquad
 \langle\mathbf f,\mathbf H[\mathbf M]\rangle=-Y\mathbf M .$$</p>
 <p><strong>Why $Z$ has two terms.</strong> $\mathbf E=-j\omega\mathbf A-\nabla\phi$. Testing $-\nabla\phi$ with $\mathbf f$ and integrating by parts on the surface (the RWG normal component vanishes on the boundary of its support) gives $+\langle\nabla\!\cdot\mathbf f,\phi\rangle$. With $\phi=\frac{j}{\omega\varepsilon}\int G\,\nabla'\!\cdot\mathbf J$ this produces the second term with the minus sign shown.</p>
+<p><strong>Reading the operators.</strong> Each matrix entry is a <em>reaction</em>: $Z_{mn}$ is (minus) the tangential electric field produced by unit current in basis $n$, averaged with weight $\mathbf f_m$ over the support of basis $m$. $Z$ maps $\mathbf J$ to $\mathbf E$ (units of ohms), $Y$ maps $\mathbf M$ to $\mathbf H$ (siemens), and $K$ is dimensionless and couples $\mathbf J\leftrightarrow\mathbf H$ and $\mathbf M\leftrightarrow\mathbf E$. $Z$ and $Y$ are symmetric ($Z_{mn}=Z_{nm}$) because $G$ is symmetric in $\mathbf r,\mathbf r'$ and the same functions are used for expansion and testing (Galerkin). This is a free correctness check on the assembled matrix.</p>
 <p><strong>Why $Y$ is $Z$ with $\mu\leftrightarrow\varepsilon$.</strong> Duality: $\mathbf E\to\mathbf H,\ \mathbf H\to-\mathbf E,\ \mathbf J\to\mathbf M,\ \mathbf M\to-\mathbf J,\ \varepsilon\leftrightarrow\mu$. For the same medium, $Y=Z/\eta^2$.</p>
 <h2 id="6-scattering-by-one-homogeneous-dielectric-body-pmchwt">6. Scattering by one homogeneous dielectric body: PMCHWT</h2>
 <p>Enforce continuity of tangential $\mathbf E$ and $\mathbf H$ across $S$ using the equivalence picture of §3. Evaluate the exterior fields from the outside and the interior fields from the inside; after the ½ cancellation:</p>
@@ -102,7 +164,12 @@ hr { border:0; border-top:1px solid var(--border); }
 \end{aligned}$$</p>
 <ul>
 <li>The PEC and the lens interact <strong>only through medium 0</strong> (the $Z^0,K^0$ cross blocks). $Z^1,K^1,Y^1$ exist only between lens edges.</li>
-<li>Excitation: for an antenna problem $\mathbf V^E_P$ is a delta-gap voltage (§10) and $\mathbf V^E_L=\mathbf V^H_L=0$.</li>
+<li>Excitation: for an antenna problem $\mathbf V^E_P$ is a delta-gap voltage (§10) and $\mathbf V^E_L=\mathbf V^H_L=0$.
+<img alt="Block structure of the coupled matrix" src="Images/PhysicsCoupledBlocks.svg" /></li>
+</ul>
+<p><em>The coupled system as a picture. Blue blocks involve only medium 0: these are all interactions where at least one partner is a PEC edge, since metal surfaces see only the exterior. Yellow blocks couple two lens edges and receive contributions from both media, exactly as in the PMCHWT matrix of §6. Note that there is no $\mathbf H$-test row for the PEC: on a PEC only $\hat n\times\mathbf E=0$ is enforced.</em></p>
+<p>The unknown count is $N_P+2N_L$. The PEC rows are the EFIE of §7, with extra columns for the lens currents; the lens rows are the PMCHWT of §6, with extra columns for the PEC current. Setting $N_P=0$ recovers PMCHWT, and setting $N_L=0$ recovers the EFIE. <code>fillCoupled</code> builds this matrix by assembling the medium-0 operators over <em>all</em> edges and the medium-1 operators over the lens edges only, then adding.</p>
+<ul>
 <li><strong>Limitation:</strong> the PEC and dielectric surfaces must not touch (no PEC–dielectric junction). A thin dielectric substrate under the patch is the standard next step and needs a junction basis.</li>
 </ul>
 <h2 id="9-far-field-rcs-gain-power">9. Far field, RCS, gain, power</h2>
@@ -110,6 +177,8 @@ hr { border:0; border-top:1px solid var(--border); }
 <p>$$\mathbf N(\hat r)=\!\int\mathbf J(\mathbf r')\,e^{jk\hat r\cdot\mathbf r'}dS',\qquad
 \mathbf L(\hat r)=\!\int\mathbf M(\mathbf r')\,e^{jk\hat r\cdot\mathbf r'}dS',$$</p>
 <p>$$r\,\mathbf E_{\rm far}(\hat r)=-\,\frac{jk}{4\pi}\Big[\eta_0\big(\mathbf N-\hat r(\hat r\cdot\mathbf N)\big)-\hat r\times\mathbf L\Big]\qquad(\text{the factor }e^{-jkr}\text{ dropped}).$$</p>
+<p><img alt="Far-field geometry and the path-difference phase" src="Images/PhysicsFarFieldGeometry.svg" /></p>
+<p><em>Far from the structure ($r\gg$ size, $r\gg\lambda$), all rays to the observer are parallel. A source point at $\mathbf r'$ is closer to the observer by $\hat r\cdot\mathbf r'$ than the origin is, so its contribution arrives with an extra phase $e^{+jk\hat r\cdot\mathbf r'}$. In the amplitude, $1/\lvert\mathbf r-\mathbf r'\rvert\approx1/r$ is accurate enough. In the phase it is not, because an error of $\lambda/2$ in path length flips the sign.</em></p>
 <p><em>Derivation sketch.</em> The far field of $\mathbf A$ is $\mu\,\frac{e^{-jkr}}{4\pi r}\mathbf N$ and only its transverse part radiates; $\mathbf E=-j\omega\mathbf A_t$ gives the first term (using $\omega\mu=k\eta$). The $-\nabla\times\mathbf F$ term becomes $+jk\,\hat r\times\mathbf F$ in the far zone.</p>
 <p>Derived quantities:</p>
 <p>$$U(\hat r)=\frac{\lvert r\mathbf E_{\rm far}\rvert^{2}}{2\eta_0},\qquad
@@ -124,6 +193,8 @@ P_{\rm rad}=\oint U\,d\Omega,$$</p>
 </ul>
 <h2 id="10-feed-model-delta-gap">10. Feed model: delta gap</h2>
 <p>A voltage source $V$ across a gap of vanishing width on a mesh edge is modelled by an impressed field $\mathbf E^{\rm imp}=V\,\delta_{\rm gap}\,\hat g$. Testing with an RWG whose reference edge is the gap edge gives</p>
+<p><img alt="Delta-gap feed on a strip" src="Images/PhysicsDeltaGap.svg" /></p>
+<p><em>The gap edge (red) is the shared edge of the RWG pair $T^+,T^-$. The impressed field is an infinitely thin sheet of $\mathbf E$ across that edge whose line integral is $V$. Only the basis function that lives on the gap edge sees it, so the right-hand side has one nonzero entry per gap edge.</em></p>
 <p>$$V_m=\int\mathbf f_m\cdot\mathbf E^{\rm imp}\,dS=V\,l_m\qquad(\text{since }\mathbf f_m\cdot\hat n=1\text{ on its own edge}),$$</p>
 <p>and the terminal current is the flux of $\mathbf J$ through the edge, $I=c_m l_m$ ($c_m$ is the RWG coefficient). Hence</p>
 <p>$$Z_{\rm in}=\frac{V}{I}=\frac{V}{\sum_{\rm gap}s_m c_m l_m},$$</p>

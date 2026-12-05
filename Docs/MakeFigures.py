@@ -1,0 +1,546 @@
+#!/usr/bin/env python3
+"""Draw the explanatory diagrams used in Physics.md and Discretisation.md.
+
+Usage:  python3 MakeFigures.py [--preview DIR]   (needs numpy + matplotlib)
+Writes SVG files to ./Images/. The mesh and RWG figures are computed from the solver's own
+Mesh / RwgBasis classes, so they show exactly what the code builds.
+--preview DIR additionally writes PNG copies to DIR for quick viewing.
+"""
+import sys
+import pathlib
+import numpy as np
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from matplotlib.patches import Circle, FancyArrowPatch, Polygon, Rectangle, Arc, FancyBboxPatch
+from mpl_toolkits.mplot3d.art3d import Poly3DCollection
+
+DOCS_DIR = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(DOCS_DIR.parent / "Python"))
+from Bem.Mesh import Mesh, rectGrid, icoSphere, mergeMeshes  # noqa: E402
+from Bem.Rwg import RwgBasis  # noqa: E402
+
+OUT_DIR = DOCS_DIR / "Images"
+PREVIEW_DIR = pathlib.Path(sys.argv[sys.argv.index("--preview") + 1]) if "--preview" in sys.argv else None
+
+# Same categorical order as Python/Validation/PlotAirPatchLensMesh.py: patch/PEC, ground, probe, lens.
+PEC_BLUE, GROUND_ORANGE, PROBE_GREEN, LENS_YELLOW = "#257de0", "#f47230", "#00b894", "#f2a600"
+TEXT_INK, MUTED_INK, EDGE_INK, GAP_RED = "#1f1f1f", "#6b6b6b", "#3b3b3b", "#d62728"
+PLUS_FILL, MINUS_FILL = "#dbe9fb", "#fde3d6"  # light tints of blue / orange for T+ and T-
+MEDIUM0_FILL, MEDIUM1_FILL, NULL_FILL = "#f4f8fd", "#fdf0cc", "#eeeeee"
+
+plt.rcParams.update({
+    "font.size": 10, "text.color": TEXT_INK, "axes.edgecolor": MUTED_INK,
+    "mathtext.fontset": "cm", "svg.hashsalt": "EMSolverDocs", "svg.fonttype": "path",
+})
+
+
+def save(fig, name):
+    path = OUT_DIR / f"{name}.svg"
+    fig.savefig(path, facecolor="white", bbox_inches="tight", pad_inches=0.08, metadata={"Date": None})
+    if PREVIEW_DIR is not None:
+        fig.savefig(PREVIEW_DIR / f"{name}.png", facecolor="white", bbox_inches="tight", pad_inches=0.08, dpi=110)
+    plt.close(fig)
+    print("wrote", path.relative_to(DOCS_DIR))
+
+
+def blankAxes(ax, xlim, ylim):
+    ax.set_xlim(*xlim); ax.set_ylim(*ylim)
+    ax.set_aspect("equal"); ax.axis("off")
+
+
+def arrow(ax, start, end, color=TEXT_INK, lw=1.6, style="-|>", scale=12, **kw):
+    ax.add_patch(FancyArrowPatch(start, end, arrowstyle=style, mutation_scale=scale, color=color, lw=lw,
+                                 shrinkA=0, shrinkB=0, **kw))
+
+
+def lensOutline(center, radius, n=200):
+    t = np.linspace(0, 2 * np.pi, n)
+    return center[0] + radius * np.cos(t), center[1] + radius * np.sin(t)
+
+
+# ---------------------------------------------------------------- Physics figures
+
+def problemSetup():
+    """Side view of the coupled problem: PEC antenna + dielectric lens in an unbounded medium 0."""
+    fig, ax = plt.subplots(figsize=(8.2, 5.4))
+    blankAxes(ax, (-3.4, 4.6), (-0.9, 5.0))
+    ax.add_patch(Rectangle((-3.4, -0.9), 8.0, 5.9, facecolor=MEDIUM0_FILL, edgecolor="none", zorder=0))
+    ax.text(-3.2, 4.65, r"medium 0: $(\varepsilon_0,\mu_0)$, unbounded", color=MUTED_INK, fontsize=10)
+
+    # ground, patch, probe, gap
+    ax.plot([-2.4, 2.4], [0, 0], color=GROUND_ORANGE, lw=5, solid_capstyle="butt")
+    ax.plot([-1.6, 1.6], [0.6, 0.6], color=PEC_BLUE, lw=5, solid_capstyle="butt")
+    ax.plot([-0.8, -0.8], [0, 0.6], color=PROBE_GREEN, lw=4)
+    ax.plot([-0.93, -0.67], [0.3, 0.3], color=GAP_RED, lw=3)
+    ax.annotate("delta-gap feed $V$", (-0.93, 0.3), (-3.3, 0.25), color=GAP_RED, fontsize=9,
+                arrowprops=dict(arrowstyle="-", color=GAP_RED, lw=0.8))
+    ax.text(2.5, -0.08, "ground plate (PEC)", color=TEXT_INK, fontsize=9, va="center")
+    ax.text(1.7, 0.62, "patch (PEC)", color=TEXT_INK, fontsize=9, va="center")
+    ax.annotate("probe (PEC)", (-0.8, 0.12), (-2.9, -0.55), color=TEXT_INK, fontsize=9,
+                arrowprops=dict(arrowstyle="-", color=MUTED_INK, lw=0.8))
+    ax.text(0.0, -0.55, r"PEC surface $S_P$: unknown $\mathbf{J}_P$ only", ha="left", fontsize=9, color=PEC_BLUE)
+
+    # lens
+    c, r = (0.0, 2.55), 1.35
+    ax.add_patch(Circle(c, r, facecolor=MEDIUM1_FILL, edgecolor=LENS_YELLOW, lw=3))
+    ax.text(0, 2.75, r"medium 1", ha="center", fontsize=10)
+    ax.text(0, 2.35, r"$(\varepsilon_0\varepsilon_r,\ \mu_0\mu_r)$", ha="center", fontsize=10)
+    for ang in (25, 155, 90 + 45):
+        p = np.array(c) + r * np.array([np.cos(np.radians(ang)), np.sin(np.radians(ang))])
+        d = 0.55 * np.array([np.cos(np.radians(ang)), np.sin(np.radians(ang))])
+        arrow(ax, p, p + d, color=TEXT_INK, lw=1.2)
+    ax.text(1.75, 3.55, r"$\hat n$ (outward)", fontsize=10)
+    ax.text(1.45, 1.35, r"lens surface $S_L$:", fontsize=9, color="#8a5d00")
+    ax.text(1.45, 1.05, r"unknowns $\mathbf{J}_L,\ \mathbf{M}_L$", fontsize=9, color="#8a5d00")
+    ax.annotate("", (0, 1.2), (0, 0.65), arrowprops=dict(arrowstyle="<->", color=MUTED_INK, lw=0.8))
+    ax.text(0.08, 0.86, "air gap: surfaces must not touch", fontsize=8, color=MUTED_INK)
+
+    # incident plane wave
+    for k in range(3):
+        x0 = 3.0 + 0.35 * k
+        ax.plot([x0 - 0.5, x0 + 0.5], [4.2 - 0.35 * k + 0.5, 4.2 - 0.35 * k - 0.5], color=MUTED_INK, lw=1, ls="--")
+    arrow(ax, (4.3, 4.3), (3.2, 3.2), color=TEXT_INK)
+    ax.text(3.85, 3.55, r"$\hat k$", fontsize=11)
+    ax.text(3.2, 4.65, r"$\mathbf{E}^{\rm inc},\mathbf{H}^{\rm inc}$ (scattering)", fontsize=9, color=MUTED_INK)
+    # far-field observer
+    arrow(ax, (-1.45, 3.45), (-2.6, 4.05), color=MUTED_INK, lw=1.2, linestyle="--")
+    ax.text(-3.3, 3.1, r"far field $\mathbf{E}_{\rm far}(\hat r)$", fontsize=9, color=MUTED_INK)
+    save(fig, "PhysicsProblemSetup")
+
+
+def equivalence():
+    """Original problem -> exterior equivalent -> interior equivalent."""
+    fig, axes = plt.subplots(1, 3, figsize=(12, 4.3))
+    titles = ["(a) original problem", "(b) exterior equivalent", "(c) interior equivalent"]
+    for ax, title in zip(axes, titles):
+        blankAxes(ax, (-2, 2), (-2.0, 2.1))
+        ax.set_title(title, fontsize=11, pad=4)
+
+    # (a)
+    ax = axes[0]
+    ax.add_patch(Rectangle((-2, -2), 4, 4.1, facecolor=MEDIUM0_FILL, edgecolor="none"))
+    ax.add_patch(Circle((0, 0), 1.0, facecolor=MEDIUM1_FILL, edgecolor=LENS_YELLOW, lw=2.5))
+    ax.text(0, 0.1, r"$\mathbf{E}_1,\mathbf{H}_1$", ha="center", fontsize=12)
+    ax.text(0, -0.35, r"$(\varepsilon_1,\mu_1)$", ha="center", fontsize=10)
+    ax.text(-1.85, 1.65, r"$\mathbf{E}_0,\mathbf{H}_0$  $(\varepsilon_0,\mu_0)$", fontsize=11)
+    ax.text(0, -1.75, r"tangential $\mathbf{E},\mathbf{H}$ continuous on $S$", ha="center", fontsize=9,
+            color=MUTED_INK)
+    arrow(ax, (0.707, 0.707), (1.2, 1.2)); ax.text(1.2, 0.85, r"$\hat n$", fontsize=12)
+
+    # (b) exterior: medium 0 everywhere, zero field inside, currents J, M on S
+    ax = axes[1]
+    ax.add_patch(Rectangle((-2, -2), 4, 4.1, facecolor=MEDIUM0_FILL, edgecolor="none"))
+    ax.add_patch(Circle((0, 0), 1.0, facecolor=NULL_FILL, edgecolor=PEC_BLUE, lw=2.5, ls=(0, (4, 2))))
+    ax.text(0, 0.1, r"$\mathbf{0}$", ha="center", fontsize=14)
+    ax.text(0, -0.35, r"$(\varepsilon_0,\mu_0)$", ha="center", fontsize=10)
+    ax.text(-1.85, 1.65, r"$\mathbf{E}_0,\mathbf{H}_0$  $(\varepsilon_0,\mu_0)$", fontsize=11)
+    for ang in np.radians([200, 250, 300]):
+        p = np.array([np.cos(ang), np.sin(ang)])
+        t = np.array([-np.sin(ang), np.cos(ang)])
+        arrow(ax, p - 0.25 * t, p + 0.25 * t, color=PEC_BLUE, lw=1.4)
+    ax.text(0.85, -1.05, r"$\mathbf{J}=\hat n\times\mathbf{H}_0$", fontsize=10, color=PEC_BLUE)
+    ax.text(0.85, -1.4, r"$\mathbf{M}=-\hat n\times\mathbf{E}_0$", fontsize=10, color=PEC_BLUE)
+    ax.text(0, -1.75, r"$(\mathbf{J},\mathbf{M})$ radiate in medium 0", ha="center", fontsize=9, color=MUTED_INK)
+
+    # (c) interior: medium 1 everywhere, zero field outside, currents -J, -M
+    ax = axes[2]
+    ax.add_patch(Rectangle((-2, -2), 4, 4.1, facecolor=NULL_FILL, edgecolor="none"))
+    ax.add_patch(Circle((0, 0), 1.0, facecolor=MEDIUM1_FILL, edgecolor=GROUND_ORANGE, lw=2.5, ls=(0, (4, 2))))
+    ax.text(0, 0.1, r"$\mathbf{E}_1,\mathbf{H}_1$", ha="center", fontsize=12)
+    ax.text(0, -0.35, r"$(\varepsilon_1,\mu_1)$", ha="center", fontsize=10)
+    ax.text(-1.85, 1.65, r"$\mathbf{0}$  $(\varepsilon_1,\mu_1)$ everywhere", fontsize=11)
+    for ang in np.radians([200, 250, 300]):
+        p = np.array([np.cos(ang), np.sin(ang)])
+        t = np.array([-np.sin(ang), np.cos(ang)])
+        arrow(ax, p + 0.25 * t, p - 0.25 * t, color=GROUND_ORANGE, lw=1.4)
+    ax.text(1.05, -0.35, r"$-\mathbf{J}$", fontsize=11, color=GROUND_ORANGE)
+    ax.text(1.05, -0.7, r"$-\mathbf{M}$", fontsize=11, color=GROUND_ORANGE)
+    ax.text(0, -1.75, r"$(-\mathbf{J},-\mathbf{M})$ radiate in medium 1", ha="center", fontsize=9, color=MUTED_INK)
+    fig.subplots_adjust(wspace=0.05)
+    save(fig, "PhysicsEquivalence")
+
+
+def jumpTerm():
+    """Observation point approaching S from outside and inside; the small disc gives +-1/2."""
+    fig, ax = plt.subplots(figsize=(8.0, 3.8))
+    blankAxes(ax, (-4, 4.4), (-2.2, 1.9))
+    x = np.linspace(-3.6, 3.6, 200)
+    y = 0.08 * np.sin(x * 0.9)
+    ax.fill_between(x, y, 1.8, color=MEDIUM0_FILL)
+    ax.fill_between(x, -1.8, y, color=MEDIUM1_FILL)
+    ax.plot(x, y, color=LENS_YELLOW, lw=3)
+    ax.text(-3.5, 1.45, "outside (medium 0)", fontsize=10)
+    ax.text(-3.5, -1.45, "inside (medium 1)", fontsize=10)
+    ax.text(3.65, 0.2, r"$S$", fontsize=13)
+    arrow(ax, (2.8, 0.06), (2.8, 0.9)); ax.text(2.9, 0.65, r"$\hat n$", fontsize=12)
+
+    # small disc of radius delta around the projection point
+    ax.add_patch(Rectangle((-0.45, -0.05), 0.9, 0.1, facecolor=PEC_BLUE, edgecolor="none", alpha=0.85))
+    ax.text(0.55, -0.4, r"disc $|\mathbf{r}'-\mathbf{r}_0|<\delta$", ha="left", fontsize=9, color=PEC_BLUE)
+    for yy, lbl, sign in ((1.1, r"$\mathbf{r}\to S^+$", "+"), (-1.1, r"$\mathbf{r}\to S^-$", "-")):
+        ax.plot([0], [yy], "o", color=TEXT_INK, ms=6)
+        arrow(ax, (0, yy), (0, 0.18 if yy > 0 else -0.18), color=MUTED_INK, lw=1.0, linestyle="--")
+        ax.text(0.15, yy, lbl, fontsize=11, va="center")
+    ax.text(-3.6, 0.55, r"PV integral: everything except the disc", fontsize=9, color=MUTED_INK)
+    ax.text(0.9, 1.15, r"disc adds $+\frac{1}{2}\,\mathbf{J}\times\hat n$", fontsize=11, color=TEXT_INK)
+    ax.text(0.9, -1.15, r"disc adds $-\frac{1}{2}\,\mathbf{J}\times\hat n$", fontsize=11, color=TEXT_INK)
+    ax.fill_between(x, -2.2, -1.8, color="white")
+    ax.text(0.2, -2.05, "PMCHWT sums the two sides: the ½ terms cancel, only PV integrals remain",
+            ha="center", fontsize=9, color=MUTED_INK)
+    save(fig, "PhysicsJumpTerm")
+
+
+def coupledBlocks():
+    """Block structure of the coupled EFIE + PMCHWT matrix, with medium-0 / medium-0+1 shading."""
+    fig, ax = plt.subplots(figsize=(8.6, 4.6))
+    blankAxes(ax, (-1.6, 9.6), (-0.9, 4.9))
+    widths = [2.0, 1.6, 1.6]  # N_P, N_L, N_L (schematic)
+    xs = np.cumsum([0] + widths)
+    ys = 4.2 - np.cumsum([0] + [1.5, 1.2, 1.2])
+    labels = [[r"$Z^0_{PP}$", r"$Z^0_{PL}$", r"$K^0_{PL}$"],
+              [r"$Z^0_{LP}$", r"$Z^0_{LL}+Z^1_{LL}$", r"$K^0_{LL}+K^1_{LL}$"],
+              [r"$-K^0_{LP}$", r"$-(K^0_{LL}+K^1_{LL})$", r"$Y^0_{LL}+Y^1_{LL}$"]]
+    for i in range(3):
+        for j in range(3):
+            both = i > 0 and j > 0
+            ax.add_patch(Rectangle((xs[j] + 0.03, ys[i + 1] + 0.03), widths[j] - 0.06, ys[i] - ys[i + 1] - 0.06,
+                                   facecolor=MEDIUM1_FILL if both else MEDIUM0_FILL,
+                                   edgecolor=LENS_YELLOW if both else PEC_BLUE, lw=1.2))
+            ax.text(xs[j] + widths[j] / 2, (ys[i] + ys[i + 1]) / 2, labels[i][j], ha="center", va="center",
+                    fontsize=8.5 if both else 11)
+    rowNames = [r"PEC rows, $\mathbf{E}$ test", r"lens rows, $\mathbf{E}$ test", r"lens rows, $\mathbf{H}$ test"]
+    for i, name in enumerate(rowNames):
+        ax.text(-0.1, (ys[i] + ys[i + 1]) / 2, name, ha="right", va="center", fontsize=9, color=MUTED_INK)
+    for j, name in enumerate([r"$\mathbf{J}_P$ ($N_P$)", r"$\mathbf{J}_L$ ($N_L$)", r"$\mathbf{M}_L$ ($N_L$)"]):
+        ax.text(xs[j] + widths[j] / 2, 4.4, name, ha="center", fontsize=10)
+    # unknown and rhs vectors
+    xv = xs[-1] + 0.5
+    for i, (u, rhs) in enumerate(zip([r"$\mathbf{J}_P$", r"$\mathbf{J}_L$", r"$\mathbf{M}_L$"],
+                                     [r"$\mathbf{V}^E_P$", r"$\mathbf{V}^E_L$", r"$\mathbf{V}^H_L$"])):
+        ax.add_patch(Rectangle((xv, ys[i + 1] + 0.03), 0.55, ys[i] - ys[i + 1] - 0.06, facecolor="white", edgecolor=EDGE_INK))
+        ax.text(xv + 0.275, (ys[i] + ys[i + 1]) / 2, u, ha="center", va="center", fontsize=10)
+        ax.add_patch(Rectangle((xv + 1.25, ys[i + 1] + 0.03), 0.55, ys[i] - ys[i + 1] - 0.06, facecolor="white",
+                               edgecolor=EDGE_INK))
+        ax.text(xv + 1.525, (ys[i] + ys[i + 1]) / 2, rhs, ha="center", va="center", fontsize=10)
+    ax.text(xv + 0.9, 2.1, "=", fontsize=16, ha="center", va="center")
+    ax.add_patch(Rectangle((-1.5, -0.8), 0.3, 0.25, facecolor=MEDIUM0_FILL, edgecolor=PEC_BLUE))
+    ax.text(-1.1, -0.68, "medium 0 only (interaction through free space)", va="center", fontsize=9)
+    ax.add_patch(Rectangle((4.6, -0.8), 0.3, 0.25, facecolor=MEDIUM1_FILL, edgecolor=LENS_YELLOW))
+    ax.text(5.0, -0.68, "medium 0 + medium 1 (lens ↔ lens)", va="center", fontsize=9)
+    save(fig, "PhysicsCoupledBlocks")
+
+
+def farFieldGeometry():
+    """Path difference r_hat . r' that gives the far-field phase factor."""
+    fig, ax = plt.subplots(figsize=(7.0, 4.4))
+    blankAxes(ax, (-1.2, 6.2), (-0.8, 4.0))
+    o = np.array([0.0, 0.0])
+    rHat = np.array([np.cos(np.radians(28)), np.sin(np.radians(28))])
+    rp = np.array([0.9, 1.5])
+    ax.add_patch(Polygon([[-0.6, 0.6], [0.6, 2.1], [1.7, 1.6], [0.9, -0.1]], closed=True,
+                         facecolor=PLUS_FILL, edgecolor=PEC_BLUE, lw=1.5))
+    ax.text(-0.9, 2.1, r"source surface $S$", fontsize=9, color=PEC_BLUE)
+    ax.plot(*o, "o", color=TEXT_INK, ms=5); ax.text(-0.35, -0.35, "origin", fontsize=9)
+    ax.plot(*rp, "o", color=GROUND_ORANGE, ms=6)
+    arrow(ax, o, rp, color=GROUND_ORANGE); ax.text(0.15, 1.0, r"$\mathbf{r}'$", fontsize=13, color=GROUND_ORANGE)
+    far = 5.6
+    arrow(ax, o, far * rHat, color=TEXT_INK, lw=1.2)
+    arrow(ax, rp, rp + (far - rp @ rHat) * rHat, color=MUTED_INK, lw=1.0, linestyle="--")
+    ax.text(*(far * rHat + [0.05, -0.3]), r"$\hat r$ to observer", fontsize=10)
+    foot = (rp @ rHat) * rHat
+    ax.plot([rp[0], foot[0]], [rp[1], foot[1]], color=MUTED_INK, lw=0.8, ls=":")
+    ax.plot([0, foot[0]], [0, foot[1]], color=GAP_RED, lw=3)
+    ax.text(foot[0] * 0.45 + 0.1, foot[1] * 0.45 - 0.42, r"$\hat r\cdot\mathbf{r}'$", fontsize=12, color=GAP_RED)
+    ax.text(2.6, 0.75, r"$|\mathbf{r}-\mathbf{r}'|\approx r-\hat r\cdot\mathbf{r}'$", fontsize=12)
+    ax.text(2.6, 0.2, r"$\Rightarrow\ G\approx\frac{e^{-jkr}}{4\pi r}\,e^{+jk\hat r\cdot\mathbf{r}'}$", fontsize=12)
+    save(fig, "PhysicsFarFieldGeometry")
+
+
+def deltaGap():
+    """Gap edge on a strip: T+, T-, impressed voltage and terminal current."""
+    fig, ax = plt.subplots(figsize=(8.0, 3.6))
+    blankAxes(ax, (-3.3, 3.6), (-1.5, 1.7))
+    xs = np.arange(-3, 4)
+    for i in range(len(xs) - 1):
+        a, b = xs[i], xs[i + 1]
+        fill = PLUS_FILL if a == -1 else MINUS_FILL if a == 0 else "white"
+        ax.add_patch(Polygon([[a, -1], [b, -1], [b, 1]], facecolor=fill, edgecolor=EDGE_INK, lw=0.8))
+        ax.add_patch(Polygon([[a, -1], [b, 1], [a, 1]], facecolor=fill if a != -1 else "white",
+                             edgecolor=EDGE_INK, lw=0.8))
+    ax.add_patch(Polygon([[-1, -1], [0, -1], [0, 1]], facecolor=PLUS_FILL, edgecolor=EDGE_INK, lw=0.8))
+    ax.add_patch(Polygon([[0, -1], [1, 1], [0, 1]], facecolor=MINUS_FILL, edgecolor=EDGE_INK, lw=0.8))
+    ax.plot([0, 0], [-1, 1], color=GAP_RED, lw=4)
+    ax.text(-0.45, -0.55, r"$T^+$", fontsize=12); ax.text(0.2, 0.45, r"$T^-$", fontsize=12)
+    ax.text(0.08, -1.35, r"gap edge, length $l_m$", fontsize=9, color=GAP_RED)
+    arrow(ax, (-0.35, 1.25), (0.35, 1.25), color=GAP_RED, lw=1.6)
+    ax.text(0.45, 1.2, r"$\mathbf{E}^{\rm imp}$ across the gap, $\int\mathbf{E}^{\rm imp}\cdot d\mathbf{l}=V$",
+            fontsize=10, color=GAP_RED)
+    arrow(ax, (-0.6, 0.15), (0.6, 0.15), color=PEC_BLUE, lw=2.2, scale=16)
+    ax.text(-0.75, 0.35, r"$I=s_m\,c_m\,l_m$", fontsize=11, color=PEC_BLUE, ha="right")
+    ax.text(3.15, 0.0, r"$Z_{\rm in}=V/I$", fontsize=13, va="center")
+    ax.text(-3.0, -1.35, r"$\mathbf{E}^{\rm imp}=V\,\delta(x)\,\hat x$  $\Rightarrow$  $V_m=V\,l_m$",
+            fontsize=10)
+    save(fig, "PhysicsDeltaGap")
+
+
+# ---------------------------------------------------------------- Discretisation figures
+
+def triangleAnatomy():
+    """Vertices, local-vertex/edge convention, normal, centroid, area."""
+    fig, ax = plt.subplots(figsize=(6.4, 4.6))
+    blankAxes(ax, (-0.6, 4.6), (-0.7, 3.4))
+    v = np.array([[0.0, 0.0], [4.0, 0.3], [1.4, 3.0]])
+    ax.add_patch(Polygon(v, facecolor=PLUS_FILL, edgecolor=PEC_BLUE, lw=2))
+    offs = [(-0.45, -0.3), (0.12, -0.3), (-0.1, 0.15)]
+    for k in range(3):
+        ax.plot(*v[k], "o", color=PEC_BLUE, ms=6)
+        ax.text(*(v[k] + offs[k]), rf"$\mathbf{{v}}_{k}$", fontsize=13)
+        a, b = v[(k + 1) % 3], v[(k + 2) % 3]
+        m = 0.5 * (a + b)
+        nOut = m - v.mean(0); nOut /= np.linalg.norm(nOut)
+        ax.text(*(m + 0.32 * nOut), f"edge {k}", ha="center", va="center", fontsize=9, color=GROUND_ORANGE)
+    c = v.mean(0)
+    ax.plot(*c, "x", color=TEXT_INK, ms=8, mew=2)
+    ax.text(c[0] + 0.12, c[1] - 0.3, r"$\bar{\mathbf{r}}$ (centroid)", fontsize=10)
+    ax.add_patch(Circle(c + [-0.7, 0.75], 0.14, facecolor="white", edgecolor=TEXT_INK, lw=1.2))
+    ax.plot(*(c + [-0.7, 0.75]), "o", color=TEXT_INK, ms=3)
+    ax.text(c[0] - 0.48, c[1] + 0.68, r"$\hat n$ out of page", fontsize=10)
+    arc = Arc(c, 1.0, 1.0, theta1=200, theta2=340, color=MUTED_INK, lw=1)
+    ax.add_patch(arc)
+    arrow(ax, c + 0.5 * np.array([np.cos(np.radians(335)), np.sin(np.radians(335))]),
+          c + 0.5 * np.array([np.cos(np.radians(345)), np.sin(np.radians(345))]), color=MUTED_INK, lw=1)
+    ax.text(c[0] - 0.4, c[1] - 0.95, "CCW order", fontsize=8, color=MUTED_INK)
+    ax.text(-0.5, -0.65, r"edge $k$ = (v$_{k+1}$, v$_{k+2}$) is opposite local vertex $k$;"
+            r"   $\hat n\propto(\mathbf{v}_1-\mathbf{v}_0)\times(\mathbf{v}_2-\mathbf{v}_0)$",
+            fontsize=9, color=MUTED_INK)
+    save(fig, "DiscretisationTriangle")
+
+
+def drawMesh2d(ax, mesh, faceColor="white", lw=0.8):
+    for t in mesh.tris:
+        ax.add_patch(Polygon(mesh.nodes[t][:, :2], facecolor=faceColor, edgecolor=EDGE_INK, lw=lw))
+
+
+def meshGenerators():
+    """rectGrid cell split + node numbering, and icoSphere subdivision levels."""
+    fig = plt.figure(figsize=(12, 3.8))
+    ax = fig.add_subplot(1, 4, 1)
+    grid = rectGrid([0, 0, 0], [3, 0, 0], [0, 2, 0], 3, 2)
+    drawMesh2d(ax, grid, PLUS_FILL)
+    for i, p in enumerate(grid.nodes):
+        ax.text(p[0] - 0.08, p[1] + 0.08, str(i), fontsize=8, color=MUTED_INK, ha="right")
+    for t, tri in enumerate(grid.tris):
+        c = grid.centroids[t]
+        ax.text(c[0], c[1], f"{t}", fontsize=8, ha="center", va="center", color=PEC_BLUE)
+    arrow(ax, (0, -0.35), (3, -0.35), color=GROUND_ORANGE, lw=1.2); ax.text(1.4, -0.65, "U, nu = 3", fontsize=9)
+    arrow(ax, (-0.45, 0), (-0.45, 2), color=GROUND_ORANGE, lw=1.2)
+    ax.text(-0.6, 1.0, "V, nv = 2", fontsize=9, rotation=90, ha="right", va="center")
+    blankAxes(ax, (-0.9, 3.2), (-0.8, 2.3))
+    ax.set_title("rectGrid(origin, U, V, 3, 2)", fontsize=9)
+    for s in range(3):
+        ax3 = fig.add_subplot(1, 4, s + 2, projection="3d")
+        sph = icoSphere(1.0, s)
+        light = np.clip(sph.normals @ np.array([0.4, -0.5, 0.75]), 0, 1)
+        colors = [matplotlib.colors.to_rgba(LENS_YELLOW, 0.35 + 0.65 * l) for l in light]
+        ax3.add_collection3d(Poly3DCollection(sph.nodes[sph.tris], facecolors=colors, edgecolor=EDGE_INK, lw=0.4))
+        ax3.set_xlim(-1, 1); ax3.set_ylim(-1, 1); ax3.set_zlim(-1, 1)
+        ax3.set_box_aspect((1, 1, 1)); ax3.axis("off"); ax3.view_init(20, -60)
+        ax3.set_title(f"icoSphere(r, {s}): T = {len(sph.tris)}", fontsize=9, y=0.95)
+    fig.subplots_adjust(wspace=0.0)
+    save(fig, "DiscretisationMeshGenerators")
+
+
+def sharedEdge(mesh, basis, n):
+    return np.intersect1d(mesh.tris[basis.triPlus[n]], mesh.tris[basis.triMinus[n]])
+
+
+def rwgField(ax, mesh, basis, n, color=PEC_BLUE, density=6):
+    """Quiver of f_n sampled on a barycentric lattice in T+ and T-, using the code's formula."""
+    for tri, vert, sign in ((basis.triPlus[n], basis.vertPlus[n], 1.0), (basis.triMinus[n], basis.vertMinus[n], -1.0)):
+        v = mesh.nodes[mesh.tris[tri]]
+        pts = [(i / density, j / density) for i in range(1, density) for j in range(1, density) if i + j < density]
+        pts = np.array([v[0] + a * (v[1] - v[0]) + b * (v[2] - v[0]) for a, b in pts])
+        f = sign * basis.length[n] / (2 * mesh.areas[tri]) * (pts - v[vert])
+        ax.quiver(pts[:, 0], pts[:, 1], f[:, 0], f[:, 1], color=color, angles="xy", scale_units="xy",
+                  scale=3.0, width=0.006, headwidth=3.5)
+
+
+def rwgBasisFigure():
+    """(a) the RWG vector field on T+/T-; (b) its surface divergence (charge)."""
+    nodes = np.array([[0.0, 0.0, 0], [2.0, -0.2, 0], [1.1, 1.8, 0], [-1.6, 1.3, 0]])
+    mesh = Mesh(nodes, np.array([[0, 1, 2], [0, 2, 3]]))
+    basis = RwgBasis(mesh)
+    n = 0
+    fig, axes = plt.subplots(1, 2, figsize=(11.5, 4.6))
+    for ax, title in zip(axes, [r"(a) $\mathbf{f}_n(\mathbf{r})$: current flows $T^+\to T^-$ across the edge",
+                                r"(b) $\nabla_s\cdot\mathbf{f}_n$: constant charge on each triangle"]):
+        blankAxes(ax, (-2.2, 2.6), (-0.8, 2.3))
+        ax.set_title(title, fontsize=10)
+    tp, tm = basis.triPlus[n], basis.triMinus[n]
+    vp = mesh.nodes[mesh.tris[tp][basis.vertPlus[n]]]
+    vm = mesh.nodes[mesh.tris[tm][basis.vertMinus[n]]]
+    e = mesh.nodes[sharedEdge(mesh, basis, n)]
+
+    ax = axes[0]
+    ax.add_patch(Polygon(mesh.nodes[mesh.tris[tp]][:, :2], facecolor=PLUS_FILL, edgecolor=EDGE_INK, lw=1))
+    ax.add_patch(Polygon(mesh.nodes[mesh.tris[tm]][:, :2], facecolor=MINUS_FILL, edgecolor=EDGE_INK, lw=1))
+    ax.plot(e[:, 0], e[:, 1], color=GAP_RED, lw=3)
+    rwgField(ax, mesh, basis, n)
+    ax.plot(*vp[:2], "o", color=PEC_BLUE, ms=7); ax.text(vp[0] + 0.08, vp[1] - 0.25, r"$\mathbf{v}^+$", fontsize=13)
+    ax.plot(*vm[:2], "o", color=GROUND_ORANGE, ms=7); ax.text(vm[0] - 0.45, vm[1] + 0.05, r"$\mathbf{v}^-$", fontsize=13)
+    cP, cM = mesh.centroids[tp], mesh.centroids[tm]
+    ax.text(cP[0] + 0.35, cP[1] - 0.5, r"$T^+,\ A^+$", fontsize=12)
+    ax.text(cM[0] - 0.55, cM[1] + 0.35, r"$T^-,\ A^-$", fontsize=12)
+    mid = e.mean(0)
+    ax.text(mid[0] - 0.75, mid[1] - 0.55, r"edge $l$", fontsize=11, color=GAP_RED)
+    ax.text(-2.1, -0.65, r"$\mathbf{f}=\frac{l}{2A^+}(\mathbf{r}-\mathbf{v}^+)$ in $T^+$,"
+            r"   $\mathbf{f}=\frac{l}{2A^-}(\mathbf{v}^--\mathbf{r})$ in $T^-$", fontsize=10)
+
+    ax = axes[1]
+    ax.add_patch(Polygon(mesh.nodes[mesh.tris[tp]][:, :2], facecolor=PEC_BLUE, alpha=0.55, edgecolor=EDGE_INK))
+    ax.add_patch(Polygon(mesh.nodes[mesh.tris[tm]][:, :2], facecolor=GROUND_ORANGE, alpha=0.55, edgecolor=EDGE_INK))
+    ax.plot(e[:, 0], e[:, 1], color=GAP_RED, lw=3)
+    ax.text(cP[0], cP[1], r"$+\frac{l}{A^+}$", fontsize=15, ha="center", va="center")
+    ax.text(cM[0], cM[1], r"$-\frac{l}{A^-}$", fontsize=15, ha="center", va="center")
+    ax.text(-2.1, -0.65, r"$\rho_s=-\nabla_s\cdot\mathbf{J}/j\omega$;  net charge $l-l=0$;"
+            r"  normal component 0 on the 4 outer edges", fontsize=10)
+    fig.subplots_adjust(wspace=0.05)
+    save(fig, "DiscretisationRwg")
+
+
+def basisOnMesh():
+    """Which edges carry a basis function: interior edges yes, boundary edges no."""
+    grid = rectGrid([0, 0, 0], [3, 0, 0], [0, 2, 0], 3, 2)
+    basis = RwgBasis(grid)
+    fig, axes = plt.subplots(1, 2, figsize=(11, 3.9))
+    ax = axes[0]
+    drawMesh2d(ax, grid, "white", lw=0.6)
+    boundary = []
+    edgeCount = {}
+    for tri in grid.tris:
+        for k in range(3):
+            a, b = tri[(k + 1) % 3], tri[(k + 2) % 3]
+            edgeCount[(min(a, b), max(a, b))] = edgeCount.get((min(a, b), max(a, b)), 0) + 1
+    for (a, b), cnt in edgeCount.items():
+        if cnt == 1:
+            p = grid.nodes[[a, b]]
+            ax.plot(p[:, 0], p[:, 1], color=MUTED_INK, lw=3, solid_capstyle="round")
+    for n in range(basis.count):
+        p = grid.nodes[sharedEdge(grid, basis, n)]
+        ax.plot(p[:, 0], p[:, 1], color=PEC_BLUE, lw=2.2)
+        m = p.mean(0)
+        ax.text(m[0], m[1], str(n), fontsize=8, ha="center", va="center", color="white",
+                bbox=dict(boxstyle="circle,pad=0.18", facecolor=PEC_BLUE, edgecolor="none"))
+    blankAxes(ax, (-0.2, 3.2), (-0.55, 2.2))
+    ax.set_title(f"{basis.count} interior edges → {basis.count} RWG functions; boundary edges (grey) → none",
+                 fontsize=9)
+    ax.text(0, -0.4, "zero normal current at a free edge of an open PEC sheet", fontsize=8, color=MUTED_INK)
+
+    # right: one basis function overlaid on the grid, plus perTri listing for one triangle
+    ax = axes[1]
+    drawMesh2d(ax, grid, "white", lw=0.6)
+    n = 5
+    ax.add_patch(Polygon(grid.nodes[grid.tris[basis.triPlus[n]]][:, :2], facecolor=PLUS_FILL, edgecolor=EDGE_INK))
+    ax.add_patch(Polygon(grid.nodes[grid.tris[basis.triMinus[n]]][:, :2], facecolor=MINUS_FILL, edgecolor=EDGE_INK))
+    rwgField(ax, grid, basis, n, density=5)
+    p = grid.nodes[sharedEdge(grid, basis, n)]
+    ax.plot(p[:, 0], p[:, 1], color=GAP_RED, lw=3)
+    t = basis.triPlus[n]
+    entries = ", ".join(f"({m}, {a}, {'+' if s > 0 else '−'})" for m, a, s in basis.perTri[t])
+    blankAxes(ax, (-0.2, 3.2), (-0.55, 2.2))
+    ax.set_title(f"support of f$_{{{n}}}$: T$^+$ = {basis.triPlus[n]}, T$^-$ = {basis.triMinus[n]}", fontsize=9)
+    ax.text(0, -0.4, f"perTri[{t}] = [{entries}]   (basis, local vertex, sign)", fontsize=8, color=MUTED_INK)
+    fig.subplots_adjust(wspace=0.08)
+    save(fig, "DiscretisationBasisOnMesh")
+
+
+def junctionFigure():
+    """Probe strip meeting a plate: an edge with three owners gets two basis functions."""
+    plate = rectGrid([-1, -0.5, 0], [2, 0, 0], [0, 1, 0], 2, 1)
+    probe = rectGrid([0, -0.5, 0], [0, 0, 1], [0, 1, 0], 1, 1)
+    mesh, owner = mergeMeshes([plate, probe])
+    basis = RwgBasis(mesh)
+    junction = [n for n in range(basis.count)
+                if np.allclose(mesh.nodes[sharedEdge(mesh, basis, n)][:, [0, 2]], 0)]
+    fig = plt.figure(figsize=(10, 4.2))
+    for idx, n in enumerate(junction[:2]):
+        ax = fig.add_subplot(1, 2, idx + 1, projection="3d")
+        for t in range(len(mesh.tris)):
+            col = PROBE_GREEN if owner[t] == 1 else GROUND_ORANGE
+            alpha = 0.18
+            if t == basis.triPlus[n]:
+                col, alpha = PEC_BLUE, 0.55
+            elif t == basis.triMinus[n]:
+                col, alpha = GROUND_ORANGE if owner[t] == 0 else PROBE_GREEN, 0.75
+            ax.add_collection3d(Poly3DCollection([mesh.nodes[mesh.tris[t]]], facecolor=col, alpha=alpha,
+                                                 edgecolor=EDGE_INK, lw=0.6))
+        e = mesh.nodes[sharedEdge(mesh, basis, n)]
+        ax.plot(e[:, 0], e[:, 1], e[:, 2], color=GAP_RED, lw=3.5)
+        cP, cM = mesh.centroids[basis.triPlus[n]], mesh.centroids[basis.triMinus[n]]
+        mid = e.mean(0)
+        for a, b in ((cP, mid), (mid, cM)):
+            ax.quiver(*a, *(b - a), color=TEXT_INK, lw=1.8, arrow_length_ratio=0.25)
+        ax.text(*(cP + [0, 0, 0.12]), r"$T_0=T^+$", fontsize=10)
+        ax.text(*(cM + [0, 0, 0.12]), r"$T^-$", fontsize=10)
+        ax.set_xlim(-1, 1); ax.set_ylim(-0.6, 0.6); ax.set_zlim(0, 1)
+        ax.set_box_aspect((2, 1.2, 1)); ax.view_init(22, -62); ax.axis("off")
+        ax.set_title(f"basis {n}: $T_0\\to T_{idx + 1}$", fontsize=10)
+    fig.text(0.5, 0.02, "junction edge (red) has 3 owners: plate left, plate right (orange), probe (green). "
+             "Two functions share $T_0$, so current entering from $T_0$ can split.",
+             ha="center", fontsize=9, color=MUTED_INK)
+    save(fig, "DiscretisationJunction")
+
+
+def assemblyFigure():
+    """Triangle-pair integrals scattered into the basis-function matrix."""
+    fig, ax = plt.subplots(figsize=(10, 4.2))
+    blankAxes(ax, (-0.3, 10.2), (-0.6, 4.2))
+    # two triangles p, q with their 3 local vertices / basis functions each
+    tp = np.array([[0.2, 1.0], [1.8, 0.8], [1.0, 2.6]])
+    tq = np.array([[3.0, 1.4], [4.4, 1.0], [3.9, 3.0]])
+    ax.add_patch(Polygon(tp, facecolor=PLUS_FILL, edgecolor=PEC_BLUE, lw=1.5))
+    ax.add_patch(Polygon(tq, facecolor=MINUS_FILL, edgecolor=GROUND_ORANGE, lw=1.5))
+    ax.text(*tp.mean(0), r"$T_p$", ha="center", va="center", fontsize=13)
+    ax.text(*tq.mean(0), r"$T_q$", ha="center", va="center", fontsize=13)
+    for k, v in enumerate(tp):
+        ax.text(v[0] - 0.1, v[1] - 0.25, f"a={k}", fontsize=8, color=PEC_BLUE, ha="center")
+    for k, v in enumerate(tq):
+        ax.text(v[0] + 0.1, v[1] - 0.25, f"b={k}", fontsize=8, color=GROUND_ORANGE, ha="center")
+    ax.annotate("", tq.mean(0) - [0.5, 0], tp.mean(0) + [0.4, 0],
+                arrowprops=dict(arrowstyle="<->", color=MUTED_INK, lw=1, ls="--"))
+    ax.text(0.2, 3.5, r"one double integral per pair $(p,q)$:", fontsize=10)
+    ax.text(0.2, 3.05, r"$V^{\rm loc}_{pq,ab}$ (3×3),  $S^{\rm loc}_{pq}$,  $K^{\rm loc}_{pq,ab}$ (3×3)", fontsize=10)
+    ax.text(0.2, 0.1, "perTri[p] = up to 3 (m, a, σ)\nperTri[q] = up to 3 (n, b, σ)", fontsize=9, color=MUTED_INK)
+    arrow(ax, (4.9, 2.0), (6.0, 2.0), color=TEXT_INK, lw=2, scale=18)
+    ax.text(5.45, 2.2, "scatter", ha="center", fontsize=9)
+    # matrix
+    x0, y0, size, nCells = 6.4, 0.2, 3.6, 9
+    cell = size / nCells
+    ax.add_patch(Rectangle((x0, y0), size, size, facecolor="white", edgecolor=EDGE_INK))
+    rows, cols = [1, 4, 7], [2, 5, 6]
+    for r in rows:
+        for c in cols:
+            ax.add_patch(Rectangle((x0 + c * cell, y0 + size - (r + 1) * cell), cell, cell,
+                                   facecolor=PEC_BLUE, alpha=0.7, edgecolor="none"))
+    for r in rows:
+        ax.text(x0 - 0.1, y0 + size - (r + 0.5) * cell, f"m{rows.index(r)}", fontsize=8, ha="right",
+                va="center", color=PEC_BLUE)
+    for c in cols:
+        ax.text(x0 + (c + 0.5) * cell, y0 + size + 0.1, f"n{cols.index(c)}", fontsize=8, ha="center",
+                color=GROUND_ORANGE)
+    ax.text(x0 + size / 2, -0.4, r"$Z_{mn}\ {+}{=}\ \frac{\sigma_m\sigma_n l_m l_n}{A_pA_q}"
+            r"\left[\frac{j\omega\mu}{4}V^{\rm loc}_{pq,ab}-\frac{j}{\omega\varepsilon}S^{\rm loc}_{pq}\right]$",
+            ha="center", fontsize=10)
+    save(fig, "DiscretisationAssembly")
+
+
+def main():
+    OUT_DIR.mkdir(exist_ok=True)
+    for make in (problemSetup, equivalence, jumpTerm, coupledBlocks, farFieldGeometry, deltaGap,
+                 triangleAnatomy, meshGenerators, rwgBasisFigure, basisOnMesh, junctionFigure, assemblyFigure):
+        make()
+
+
+if __name__ == "__main__":
+    main()

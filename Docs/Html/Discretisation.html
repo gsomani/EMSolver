@@ -28,14 +28,18 @@ th,td { border:1px solid var(--border); padding:.4rem .75rem; text-align:left; v
 th { background:var(--code); }
 blockquote { margin:1rem 0; padding:0 1rem; color:var(--muted); border-left:4px solid var(--border); }
 hr { border:0; border-top:1px solid var(--border); }
+img { max-width:100%; height:auto; display:block; margin:1rem auto; background:#ffffff; border-radius:6px; }
 </style></head>
 <body><nav><a href="Index.html">Index</a><a href="Physics.html">Physics</a><a href="Discretisation.html" class="current">Discretisation</a><a href="Numerics.html">Numerics</a><a href="Validation.html">Validation</a><a href="CodeMap.html">CodeMap</a><a href="Exercises.html">Exercises</a></nav><main>
 <h1 id="discretisation-meshes-rwg-basis-galerkin-assembly">Discretisation: meshes, RWG basis, Galerkin assembly</h1>
+<p><a href="Physics.html">Physics</a> ends with integral equations for continuous surface currents. This page turns them into a finite matrix in three moves: approximate the surface by flat triangles (§1), approximate the current by a weighted sum of RWG functions, one per interior edge (§2), and require the equations to hold on average against each RWG function (§3).</p>
 <h2 id="1-mesh">1. Mesh</h2>
 <p>A <code>Mesh</code> holds <code>nodes (Nn×3)</code>, <code>tris (T×3)</code> of node indices, and derived per-triangle data:</p>
 <p>$$\mathbf c=(\mathbf v_1-\mathbf v_0)\times(\mathbf v_2-\mathbf v_0),\qquad
 A=\tfrac12\lVert\mathbf c\rVert,\qquad \hat n=\frac{\mathbf c}{\lVert\mathbf c\rVert},\qquad
 \bar{\mathbf r}=\tfrac13(\mathbf v_0+\mathbf v_1+\mathbf v_2)\ \text{(centroid)}.$$</p>
+<p><img alt="Triangle anatomy: vertices, local edges, normal, centroid" src="Images/DiscretisationTriangle.svg" /></p>
+<p><em>One triangle as the code sees it. Vertices are listed counter-clockwise when viewed from the side the normal points to. Edge $k$ is the edge opposite local vertex $k$; this "opposite vertex" index is how the RWG code refers to edges (§2). The normal follows from the cross product of the two edges leaving $\mathbf v_0$.</em></p>
 <p><strong>Orientation matters only for dielectric bodies.</strong> PMCHWT's $\hat n$ must point <strong>outward</strong>; the icosphere generator emits counter-clockwise triangles seen from outside. For PEC sheets the sign of the normal never enters the equations (the EFIE operators involve $\mathbf f$ and $\nabla\!\cdot\mathbf f$, not $\hat n$).</p>
 <p>Generators:</p>
 <table>
@@ -68,6 +72,9 @@ A=\tfrac12\lVert\mathbf c\rVert,\qquad \hat n=\frac{\mathbf c}{\lVert\mathbf c\r
 </tr>
 </tbody>
 </table>
+<p><img alt="rectGrid and icoSphere meshes" src="Images/DiscretisationMeshGenerators.svg" /></p>
+<p><em>Left: <code>rectGrid</code> with <code>nu = 3</code>, <code>nv = 2</code>. Grey numbers are node indices (row by row along U), blue numbers are triangle indices. Each cell <code>(a, b, c, d)</code> is split along the diagonal <code>a–c</code> into triangles <code>(a, b, c)</code> and <code>(a, c, d)</code>. Right: <code>icoSphere</code> at subdivision levels 0, 1, 2. Each level splits every triangle into four and pushes the new midpoints onto the sphere, so the edge length halves and $T$ quadruples.</em></p>
+<p>The flat triangles of an icosphere sit slightly <em>inside</em> the true sphere. That geometric error is part of the convergence behaviour seen in <a href="Validation.html">Validation</a>: a sphere mesh has a slightly smaller volume than the sphere it approximates.</p>
 <p><strong>Welding is how junctions are made.</strong> The probe strip, patch and ground share nodes, so the edges where they meet appear in more than two triangles (§4). The patch/ground/probe lattices were chosen so the probe's top and bottom edges coincide with existing mesh edges (cell size $0.05\lambda$, probe at $x=-0.1\lambda$, $y\in[0,0.05]\lambda$).</p>
 <h2 id="2-rwg-basis-functions">2. RWG basis functions</h2>
 <p>For each <strong>interior edge</strong> $e$ of length $l$ shared by triangles $T^+$ and $T^-$:</p>
@@ -76,7 +83,10 @@ A=\tfrac12\lVert\mathbf c\rVert,\qquad \hat n=\frac{\mathbf c}{\lVert\mathbf c\r
 \dfrac{l}{2A^-}\,(\mathbf v^--\mathbf r) &amp; \mathbf r\in T^-\\[8pt]
 0&amp;\text{elsewhere}
 \end{cases}$$</p>
-<p>where $\mathbf v^\pm$ is the vertex of $T^\pm$ opposite the edge. The code implements this uniformly as $\mathbf f=\sigma\,\dfrac{l}{2A}(\mathbf r-\mathbf v_a)$ with sign $\sigma=+1$ on $T^+$, $-1$ on $T^-$, and $a$ the opposite-vertex index.</p>
+<p>where $\mathbf v^\pm$ is the vertex of $T^\pm$ opposite the edge.</p>
+<p><img alt="RWG basis function: vector field and divergence" src="Images/DiscretisationRwg.svg" /></p>
+<p><em>(a) The RWG function sampled on its two triangles (arrows computed with the same formula as the code). In $T^+$ the current flows radially away from the free vertex $\mathbf v^+$; in $T^-$ it flows radially toward $\mathbf v^-$. Arrow length grows linearly with distance from the free vertex. Across the shared edge (red) the normal component is continuous and equal to 1. Along the two other edges of each triangle the field is parallel to the edge, so no current leaks out. (b) The surface divergence is constant on each triangle: a uniform positive charge on $T^+$ (the source) and a uniform negative charge on $T^-$ (the sink), with equal and opposite totals.</em></p>
+<p>Think of an RWG function as a <strong>small dipole of current crossing one edge</strong>: charge $+l$ spread over $T^+$, flowing through the edge, and arriving as charge $-l$ spread over $T^-$. A sum of such dipoles can represent any current whose normal component is continuous across edges, which is exactly the class of physically meaningful surface currents. The code implements this uniformly as $\mathbf f=\sigma\,\dfrac{l}{2A}(\mathbf r-\mathbf v_a)$ with sign $\sigma=+1$ on $T^+$, $-1$ on $T^-$, and $a$ the opposite-vertex index.</p>
 <p>Properties (prove them: Exercise 1.6):</p>
 <ol>
 <li><strong>Normal continuity.</strong> On the shared edge $\mathbf f\cdot\hat n_{\rm edge}=1$ going from $T^+$ to $T^-$; across the other two edges of each triangle the normal component is zero. So there are no spurious line charges.</li>
@@ -86,11 +96,14 @@ $$I_e=c_e\,l .$$
 This is the factor I forgot in my first delta-gap implementation (see Validation).</li>
 <li><strong>Support</strong> is two triangles, so each triangle belongs to at most 3 basis functions. <code>perTri[t]</code> stores $(\text{basis index},\ \text{local vertex }a,\ \sigma)$ for each.</li>
 </ol>
+<p><img alt="Which edges get a basis function" src="Images/DiscretisationBasisOnMesh.svg" /></p>
+<p><em>Left: on the 3 × 2 <code>rectGrid</code>, the 13 interior edges (blue, numbered in the order <code>RwgBasis</code> creates them) each get one function; the 10 boundary edges (grey) get none. Right: the support of basis 5, and the <code>perTri</code> list of its $T^+$, which shows that each triangle takes part in up to three basis functions, one per edge.</em></p>
 <p>Boundary edges (one owner) get <strong>no</strong> basis function, which gives zero normal current at a free edge: the correct physics for an open PEC sheet or a plate edge.</p>
 <h3 id="local-vertex-convention">Local vertex convention</h3>
 <p>Local vertex $k$ of triangle <code>tri</code> is the vertex <strong>opposite</strong> the edge <code>(tri[(k+1)%3], tri[(k+2)%3])</code>. Edge keys are sorted node pairs; each key collects <code>(triangle, k)</code> owners.</p>
 <h2 id="3-galerkin-testing">3. Galerkin testing</h2>
 <p>Expand $\mathbf J\approx\sum_n c_n\mathbf f_n$ and test with $\mathbf f_m$. The EFIE becomes $\sum_n Z_{mn}c_n=V_m$.</p>
+<p>"Testing" means: we cannot make $\hat n\times\mathbf E=0$ hold at every point with finitely many unknowns, so we require instead that the residual field has zero weighted average $\int\mathbf f_m\cdot\mathbf E\,dS=0$ against each of the $N$ basis functions. That gives $N$ equations for $N$ unknowns. Using the same functions for testing as for expansion (Galerkin) makes $Z$ symmetric, and it lets the integration by parts of Physics §5 move one derivative onto the test function, so no derivative of $G$ is needed in $Z$ or $Y$.</p>
 <p>For one triangle pair $(p,q)$ and local vertices $(a,b)$ define three <strong>local integrals</strong>, the only expensive quantities:</p>
 <p>$$V^{\rm loc}_{pq,ab}=\int_{T_p}\!\int_{T_q}(\mathbf r-\mathbf v_a)\cdot(\mathbf r'-\mathbf v_b)\,G\,dS'dS,\qquad
 S^{\rm loc}_{pq}=\int_{T_p}\!\int_{T_q}G\,dS'dS,$$</p>
@@ -99,10 +112,14 @@ S^{\rm loc}_{pq}=\int_{T_p}\!\int_{T_q}G\,dS'dS,$$</p>
 <p>$$Z_{mn}=\sum_{s,t}\frac{\sigma_s\sigma_t\,l_m l_n}{A_pA_q}\Big[\frac{j\omega\mu}{4}V^{\rm loc}_{pq,ab}-\frac{j}{\omega\varepsilon}S^{\rm loc}_{pq}\Big],\qquad
 K_{mn}=\sum_{s,t}\frac{\sigma_s\sigma_t\,l_m l_n}{A_pA_q}\cdot\frac14K^{\rm loc}_{pq,ab}.$$</p>
 <p>The factor $\tfrac14$ comes from $\frac{1}{2A_p}\cdot\frac{1}{2A_q}$ of the two vector bases. The scalar term has $\frac{l}{A_p}\cdot\frac{l}{A_q}$ from the two divergences, hence no $\tfrac14$. $Y$ is $Z$ with $\mu\leftrightarrow\varepsilon$.</p>
+<p><img alt="Assembly: triangle-pair integrals scattered into the matrix" src="Images/DiscretisationAssembly.svg" /></p>
+<p><em>A triangle pair $(p,q)$ contributes to every basis pair $(m,n)$ with $m$ living on $T_p$ and $n$ living on $T_q$: up to $3\times3=9$ matrix entries. Only the local vertex indices $a,b$ and the signs $\sigma$ differ between those nine contributions, so the double integrals are computed once per pair and reused.</em></p>
 <p><strong>Design consequence.</strong> The code computes $V^{\rm loc},S^{\rm loc},K^{\rm loc}$ on triangle pairs ($T^2$ entries, independent of the basis), then <strong>scatters</strong> them into the $N\times N$ matrix. Each pair is integrated once, not once per basis pair. This is <code>assemble(...)</code> (vectorised fancy indexing in Python, parallel over rows in Rust).</p>
 <h2 id="4-junction-edges-three-owners">4. Junction edges (three owners)</h2>
 <p>When a probe meets a plate, the edge along the junction is shared by 3 triangles (two in the plate, one in the probe). A single RWG cannot represent a current that splits into two. The code creates <strong>two</strong> functions:</p>
 <p>$$\text{owners}=[T_0,T_1,T_2]\ \longrightarrow\ \text{basis}(T_0\!\to\!T_1),\ \text{basis}(T_0\!\to\!T_2).$$</p>
+<p><img alt="Junction edge with three owners" src="Images/DiscretisationJunction.svg" /></p>
+<p><em>A probe strip (green) welded onto a plate (orange). The red junction edge has three owner triangles. <code>RwgBasis</code> creates one function from the left plate triangle $T_0$ into the right plate triangle, and one from $T_0$ up into the probe. Any combination of the two can split the current that arrives from $T_0$ between the plate and the probe.</em></p>
 <p>Both have $T_0$ as $T^+$ and the same edge geometry. Flux conservation holds automatically (current entering through $T_0$ leaves through $T_1$ and $T_2$), and the number of independent junction functions is $\text{owners}-1=2$, the standard Kirchhoff count.</p>
 <p>Edges with <strong>more than 3</strong> owners are ignored (not needed here).</p>
 <h2 id="5-unknown-ordering">5. Unknown ordering</h2>

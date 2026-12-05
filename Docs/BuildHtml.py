@@ -49,6 +49,7 @@ th,td { border:1px solid var(--border); padding:.4rem .75rem; text-align:left; v
 th { background:var(--code); }
 blockquote { margin:1rem 0; padding:0 1rem; color:var(--muted); border-left:4px solid var(--border); }
 hr { border:0; border-top:1px solid var(--border); }
+img { max-width:100%; height:auto; display:block; margin:1rem auto; background:#ffffff; border-radius:6px; }
 """
 
 TEMPLATE = """<!doctype html>
@@ -115,6 +116,7 @@ def convertPage(name):
 def main():
     OUT_DIR.mkdir(exist_ok=True)
     shutil.copytree(DOCS_DIR / "Katex", OUT_DIR / "Katex", dirs_exist_ok=True)
+    shutil.copytree(DOCS_DIR / "Images", OUT_DIR / "Images", dirs_exist_ok=True)  # figures referenced as Images/*.svg
     missing = [n for n in PAGE_ORDER if not (DOCS_DIR / f"{n}.md").exists()]
     if missing:
         sys.exit(f"Missing Markdown files: {', '.join(missing)}")
