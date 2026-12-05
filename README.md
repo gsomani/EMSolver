@@ -96,14 +96,14 @@ Rules of thumb:
 
 ## Documentation
 
-Read in this order. To build HTML pages with offline KaTeX math rendering, run `python3 Docs/BuildHtml.py` (needs `pip install markdown`). To regenerate the diagrams, run `python3 Docs/MakeFigures.py`.
+Read in this order. To build HTML pages with offline KaTeX math rendering, run `python3 Docs/BuildHtml.py` (needs `pip install markdown`). To regenerate the diagrams, run `python3 Docs/MakeFigures.py` (run `python3 Docs/ComputeValidationData.py` first if the solver changed, to refresh the cached sweep data).
 
 1. [Physics](Docs/Physics.md): conventions, equivalence principle, EFIE, PMCHWT, the coupled system, far field and the feed model, with diagrams for each.
 2. [Discretisation](Docs/Discretisation.md): meshes, RWG functions, assembly and block structure, illustrated with figures drawn from the solver's own mesh and basis classes.
 3. [Numerics](Docs/Numerics.md): quadrature, singularity extraction, the K operator and cost, with measured accuracy and conditioning plots.
-4. [Validation](Docs/Validation.md): tests, references, expected numbers and bugs found.
-5. [CodeMap](Docs/CodeMap.md): a module-by-module guide and the Python↔Rust correspondence.
-6. [Exercises](Docs/Exercises.md): rebuild the solver yourself, step by step.
+4. [Validation](Docs/Validation.md): tests, references, expected numbers and bugs found, with convergence plots, the dipole and patch sweeps, and radiation patterns with and without the lens.
+5. [CodeMap](Docs/CodeMap.md): a module-by-module guide, the Python↔Rust correspondence and data-flow diagrams.
+6. [Exercises](Docs/Exercises.md): rebuild the solver yourself, step by step, following a roadmap of stages and checkpoints.
 
 The time convention is e^{+jωt}, the engineering convention.
 

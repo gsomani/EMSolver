@@ -2,7 +2,8 @@
 """Draw the explanatory diagrams used in Physics.md and Discretisation.md.
 
 Usage:  python3 MakeFigures.py [--preview DIR]   (needs numpy + matplotlib)
-Writes SVG files to ./Images/ (about 30 s; the conditioning figure solves a small EFIE sweep). The mesh and RWG figures are computed from the solver's own
+Writes SVG files to ./Images/ (about 40 s; the conditioning figure solves a small EFIE sweep).
+The Validation sweep plots read cached solver results from ./Data/*.csv (see ComputeValidationData.py). The mesh and RWG figures are computed from the solver's own
 Mesh / RwgBasis classes, so they show exactly what the code builds.
 --preview DIR additionally writes PNG copies to DIR for quick viewing.
 """
@@ -766,12 +767,309 @@ def conditioningFigure():
     save(fig, "NumericsConditioning")
 
 
+# ---------------------------------------------------------------- Validation figures
+
+DATA_DIR = DOCS_DIR / "Data"
+SERIES = [PEC_BLUE, GROUND_ORANGE, PROBE_GREEN]  # fixed categorical order for line charts
+
+
+def readCsv(name):
+    lines = (DATA_DIR / f"{name}.csv").read_text().strip().splitlines()
+    header = lines[0].split(",")
+    return [dict(zip(header, line.split(","))) for line in lines[1:]]
+
+
+def styleChart(ax, xlabel, ylabel):
+    for side in ("top", "right"):
+        ax.spines[side].set_visible(False)
+    ax.tick_params(colors=MUTED_INK, which="both")
+    ax.grid(color="#ececec", lw=0.8)
+    ax.set_axisbelow(True)
+    ax.set_xlabel(xlabel, color=MUTED_INK)
+    ax.set_ylabel(ylabel, color=MUTED_INK)
+
+
+def box(ax, xy, w, h, text, face="white", edge=EDGE_INK, fontsize=9, weight="normal", color=TEXT_INK):
+    ax.add_patch(FancyBboxPatch(xy, w, h, boxstyle="round,pad=0.02,rounding_size=0.08", facecolor=face,
+                                edgecolor=edge, lw=1.2))
+    ax.text(xy[0] + w / 2, xy[1] + h / 2, text, ha="center", va="center", fontsize=fontsize, weight=weight,
+            color=color)
+
+
+def validationLadder():
+    """Each test adds one ingredient and has a reference independent of the discretisation."""
+    steps = [("PEC sphere RCS", "Mie series", "EFIE, RWG, singularity extraction,\nplane wave, far field"),
+             ("Strip dipole", "thin-dipole theory", "delta-gap feed, Zin, gain"),
+             ("Dielectric sphere RCS", "Mie series", "PMCHWT: K, Y, two media,\nmagnetic far field"),
+             ("Patch + lens", "εr = 1 invisible, Prad/Pin = 1,\ncavity model", "coupled cross blocks,\nunknown ordering, junctions")]
+    fig, ax = plt.subplots(figsize=(10.5, 4.2))
+    blankAxes(ax, (-0.2, 10.4), (-0.6, 4.3))
+    ax.text(0.0, 4.05, "test", fontsize=10, weight="bold"); ax.text(3.0, 4.05, "reference", fontsize=10, weight="bold")
+    ax.text(6.3, 4.05, "new ingredient it checks", fontsize=10, weight="bold")
+    for i, (test, ref, new) in enumerate(steps):
+        y = 3.0 - i * 0.95
+        box(ax, (0.0 + 0.25 * i, y), 2.5, 0.75, f"{i + 1}. {test}", face=PLUS_FILL, edge=PEC_BLUE)
+        box(ax, (3.0 + 0.25 * i, y), 2.8, 0.75, ref, face=MEDIUM0_FILL, edge=MUTED_INK, fontsize=8.5)
+        box(ax, (6.3 + 0.25 * i, y), 3.3, 0.75, new, face=MEDIUM1_FILL, edge=LENS_YELLOW, fontsize=8.5)
+        if i:
+            arrow(ax, (0.9 + 0.25 * (i - 1), y + 0.93), (0.9 + 0.25 * i, y + 0.77), color=MUTED_INK, lw=1)
+    ax.text(0.0, -0.45, "Each step reuses everything verified above it, so a failure points at the newest ingredient.",
+            fontsize=9, color=MUTED_INK)
+    save(fig, "ValidationLadder")
+
+
+# Numbers from the tables in Validation.md §3.1 and §3.3 (produced by PecSphereRcs / DielectricSphereRcs).
+SPHERE_EDGES = np.array([120, 480, 1920])
+SPHERE_PEC = np.array([3.2367, 3.5387, 3.6130]), 3.6376
+SPHERE_DIEL = np.array([0.4596, 0.5168, 0.5311]), 0.5358
+
+
+def sphereConvergence():
+    fig, axes = plt.subplots(1, 2, figsize=(11, 4.2))
+    ax = axes[0]
+    for (vals, mie), col, name in ((SPHERE_PEC, PEC_BLUE, "PEC"), (SPHERE_DIEL, GROUND_ORANGE, "dielectric εr=4")):
+        ax.plot(SPHERE_EDGES, vals / mie, "o-", color=col, lw=2, ms=8, label=f"{name} sphere")
+    ax.axhline(1.0, color=TEXT_INK, lw=1.2, ls="--")
+    ax.text(130, 0.993, "Mie series (exact)", fontsize=9, va="top")
+    ax.set_xscale("log"); ax.minorticks_off(); ax.set_xticks(SPHERE_EDGES); ax.set_xticklabels(SPHERE_EDGES)
+    ax.set_ylim(0.84, 1.015)
+    styleChart(ax, "RWG edges (icosphere subdivision 1, 2, 3)", r"$\sigma_{\rm BEM}\,/\,\sigma_{\rm Mie}$")
+    ax.set_title("Monostatic RCS at $ka=1$, normalised to Mie", fontsize=10)
+    ax.legend(frameon=False, fontsize=9, loc="lower right")
+
+    ax = axes[1]
+    h = 1.0 / np.sqrt(SPHERE_EDGES / SPHERE_EDGES[0])  # relative edge length
+    for (vals, mie), col, name in ((SPHERE_PEC, PEC_BLUE, "PEC"), (SPHERE_DIEL, GROUND_ORANGE, "dielectric")):
+        err = 100 * np.abs(vals - mie) / mie
+        ax.loglog(h, err, "o-", color=col, lw=2, ms=8, label=name)
+        for hh, e in zip(h, err):
+            ax.text(hh * 1.05, e * (1.18 if col == GROUND_ORANGE else 0.72), f"{e:.1f} %", fontsize=8, color=MUTED_INK)
+    ax.loglog(h, 11 * h ** 2, color=MUTED_INK, ls="--", lw=1.2, label=r"slope $h^2$")
+    ax.invert_xaxis()
+    ax.set_xticks(h); ax.set_xticklabels(["1", "1/2", "1/4"])
+    ax.minorticks_off(); ax.set_ylim(0.35, 30)
+    styleChart(ax, "relative edge length $h$", "error vs Mie (%)")
+    ax.set_title("Error falls ≈ 4× per halving of $h$", fontsize=10)
+    ax.legend(frameon=False, fontsize=9, loc="upper right")
+    fig.subplots_adjust(wspace=0.28)
+    save(fig, "ValidationSphereConvergence")
+
+
+def mieCurves():
+    """Mie backscatter efficiency over ka, with the solver results at ka = 1."""
+    sys.path.insert(0, str(DOCS_DIR.parent / "Python" / "Validation"))
+    from PecSphereRcs import mieMonostaticPec
+    from DielectricSphereRcs import mieMonostatic
+    ka = np.linspace(0.1, 3.0, 400)
+    fig, axes = plt.subplots(1, 2, figsize=(11, 3.9))
+    for ax, curve, (vals, mie), col, title in (
+            (axes[0], [mieMonostaticPec(x) for x in ka], SPHERE_PEC, PEC_BLUE, "PEC sphere"),
+            (axes[1], [mieMonostatic(x, 2.0) for x in ka], SPHERE_DIEL, GROUND_ORANGE, r"dielectric sphere, $\varepsilon_r=4$")):
+        ax.plot(ka, curve, color=col, lw=2, label="Mie series")
+        ax.plot([1.0] * 3, vals, "o", color=TEXT_INK, ms=6, mfc="white", mew=1.5, label="BEM, subdivision 1–3")
+        ax.axvline(1.0, color="#cccccc", lw=0.8, zorder=0)
+        styleChart(ax, "$ka$", r"$\sigma/\pi a^2$")
+        ax.set_title(title, fontsize=10)
+        ax.legend(frameon=False, fontsize=9)
+    fig.subplots_adjust(wspace=0.22)
+    save(fig, "ValidationMieCurves")
+
+
+def dipoleFigure():
+    rows = readCsv("DipoleSweep")
+    L = np.array([float(r["lengthOverLambda"]) for r in rows])
+    re = np.array([float(r["reZin"]) for r in rows]); im = np.array([float(r["imZin"]) for r in rows])
+    g = np.array([float(r["gainMaxdBi"]) for r in rows])
+    fig, axes = plt.subplots(1, 2, figsize=(11, 3.9))
+    ax = axes[0]
+    ax.plot(L, re, "o-", color=PEC_BLUE, lw=2, ms=5, label=r"Re $Z_{\rm in}$")
+    ax.plot(L, im, "s--", color=GROUND_ORANGE, lw=2, ms=5, label=r"Im $Z_{\rm in}$")
+    ax.axhline(0, color=TEXT_INK, lw=0.8)
+    zero = np.interp(0, im, L)
+    ax.axvline(zero, color=MUTED_INK, lw=0.8, ls=":")
+    ax.text(zero + 0.003, ax.get_ylim()[1] * 0.85, f"resonance ≈ {zero:.3f} λ\n(Re Z ≈ {np.interp(zero, L, re):.0f} Ω)",
+            fontsize=8.5, color=MUTED_INK)
+    styleChart(ax, r"strip length $L/\lambda$", r"$Z_{\rm in}$ (Ω)")
+    ax.set_title("Strip dipole, 0.02λ wide, 20 segments, centre gap", fontsize=10)
+    ax.legend(frameon=False, fontsize=9, loc="lower right")
+    ax = axes[1]
+    ax.plot(L, g, "o-", color=PEC_BLUE, lw=2, ms=5)
+    ax.axhline(2.15, color=MUTED_INK, lw=1, ls="--")
+    ax.text(L[-1], 2.142, "thin half-wave dipole: 2.15 dBi", fontsize=8.5, color=MUTED_INK, va="top", ha="right")
+    styleChart(ax, r"strip length $L/\lambda$", "peak gain (dBi)")
+    ax.set_title("Peak gain in the xz-plane", fontsize=10)
+    fig.subplots_adjust(wspace=0.25)
+    save(fig, "ValidationDipole")
+
+
+def patchSweepFigure():
+    rows = readCsv("PatchSweep")
+    f = np.array([float(r["freqMHz"]) for r in rows])
+    re = np.array([float(r["reZin"]) for r in rows]); im = np.array([float(r["imZin"]) for r in rows])
+    g = np.array([float(r["gainZdBi"]) for r in rows]); ratio = np.array([float(r["pradOverPin"]) for r in rows])
+    fig, axes = plt.subplots(1, 2, figsize=(11, 3.9))
+    ax = axes[0]
+    ax.plot(f, re, "o-", color=PEC_BLUE, lw=2, ms=5, label=r"Re $Z_{\rm in}$")
+    ax.plot(f, im, "s--", color=GROUND_ORANGE, lw=2, ms=5, label=r"Im $Z_{\rm in}$")
+    ax.axhline(0, color=TEXT_INK, lw=0.8)
+    ax.axvline(321, color=MUTED_INK, lw=1, ls=":")
+    ax.text(322, ax.get_ylim()[1] * 0.9, "cavity model\n321 MHz", fontsize=8.5, color=MUTED_INK)
+    styleChart(ax, "frequency (MHz)", r"$Z_{\rm in}$ (Ω)")
+    ax.set_title("Air patch, no lens: input impedance", fontsize=10)
+    ax.legend(frameon=False, fontsize=9, loc="lower left")
+    ax = axes[1]
+    ax.plot(f, g, "o-", color=PEC_BLUE, lw=2, ms=5)
+    styleChart(ax, "frequency (MHz)", "gain toward +z (dBi)")
+    ax.set_title(f"Broadside gain (Prad/Pin ≥ {ratio.min():.4f} at every frequency)", fontsize=10)
+    fig.subplots_adjust(wspace=0.25)
+    save(fig, "ValidationPatchSweep")
+
+
+def patternFigure():
+    rows = readCsv("PatchPatterns")
+    cases = list(dict.fromkeys(r["case"] for r in rows))
+    labels = {"patch alone": "patch alone", "lens epsR=1": "lens, εr = 1", "lens epsR=2.5": "lens, εr = 2.5"}
+    styles = ["-", (0, (5, 3)), "-"]
+    fig, axes = plt.subplots(1, 2, figsize=(11, 4.1), sharey=True)
+    for ax, plane, title in ((axes[0], "E", "E-plane (xz)"), (axes[1], "H", "H-plane (yz)")):
+        for col, ls, case in zip(SERIES, styles, cases):
+            sel = [r for r in rows if r["case"] == case and r["plane"] == plane]
+            th = np.array([float(r["thetaDeg"]) for r in sel]); gd = np.array([float(r["gaindBi"]) for r in sel])
+            ax.plot(th, gd, color=col, ls=ls, lw=2, label=labels[case])
+        ax.set_xlim(-180, 180); ax.set_ylim(-25, 13); ax.set_xticks(range(-180, 181, 60))
+        styleChart(ax, r"$\theta$ from +z (deg)", "gain (dBi)" if plane == "E" else "")
+        ax.set_title(f"{title}, 318 MHz", fontsize=10)
+    axes[0].legend(frameon=False, fontsize=9, loc="lower center")
+    fig.text(0.5, -0.07, "εr = 1 lens (dashed) lies on top of the patch-alone curve, as it must; "
+             "the εr = 2.5 lens narrows the beam and raises broadside gain.", ha="center", fontsize=9, color=MUTED_INK)
+    fig.subplots_adjust(wspace=0.08)
+    save(fig, "ValidationPatterns")
+
+
+def bugStagesFigure():
+    """Stage-by-stage comparison localises a bug."""
+    fig, ax = plt.subplots(figsize=(10.5, 3.0))
+    blankAxes(ax, (-0.2, 10.6), (-0.7, 2.4))
+    stages = ["mesh + basis", "matrix A", "solution x", "far field", "RCS"]
+    status = ["agree", "agree", "agree", "DIFFER", "4.2 vs 0.46"]
+    for i, (st, ok) in enumerate(zip(stages, status)):
+        x = i * 2.1
+        bad = i >= 3
+        box(ax, (x, 1.0), 1.7, 0.8, st, face=MINUS_FILL if bad else PLUS_FILL, edge=GAP_RED if bad else PEC_BLUE)
+        ax.text(x + 0.85, 0.7, ("✗ " if bad else "✓ ") + ok, ha="center", fontsize=9,
+                color=GAP_RED if bad else "#00805f")
+        if i:
+            arrow(ax, (x - 0.38, 1.4), (x - 0.02, 1.4), color=MUTED_INK, lw=1.2)
+    ax.text(0, 2.1, "Rust vs Python, dielectric sphere (bug 3)", fontsize=10, weight="bold")
+    ax.text(0, -0.45, r"First stage that differs: far field  →  magnetic term written $\mathbf{L}\times\hat r$ instead of "
+            r"$\hat r\times\mathbf{L}$", fontsize=9.5, color=TEXT_INK)
+    save(fig, "ValidationBugStages")
+
+
+# ---------------------------------------------------------------- CodeMap and Exercises figures
+
+def moduleGraph():
+    """Python import graph with the Rust counterpart of each module."""
+    fig, ax = plt.subplots(figsize=(11, 4.6))
+    blankAxes(ax, (-0.3, 11.2), (-0.9, 4.4))
+    pos = {"Quadrature": (0.0, 2.6), "Assembly": (2.3, 2.6), "Efie": (4.6, 2.6), "Pmchwt": (6.9, 2.6),
+           "Coupled": (9.2, 2.6), "FarField": (4.6, 0.6), "Mesh": (0.0, 0.6), "Rwg": (2.3, 0.6), "Feed": (9.2, 0.6)}
+    rust = {"Quadrature": "Quadrature.rs", "Assembly": "Efie.rs / Pmchwt.rs", "Efie": "Efie.rs", "Pmchwt": "Pmchwt.rs",
+            "Coupled": "Coupled.rs", "FarField": "FarField.rs + Coupled.rs", "Mesh": "Mesh.rs", "Rwg": "Rwg.rs",
+            "Feed": "Feed.rs"}
+    role = {"Quadrature": "7-point rule", "Assembly": "far tables, scatter", "Efie": "Z, analytic 1/R",
+            "Pmchwt": "K, Y, near-K", "Coupled": "PEC + lens", "FarField": "E_far, gain, P_rad",
+            "Mesh": "triangles", "Rwg": "basis per edge", "Feed": "delta gap, Zin"}
+    w, h = 1.9, 0.95
+    for name, (x, y) in pos.items():
+        geom = name in ("Mesh", "Rwg")
+        box(ax, (x, y), w, h, "", face=MEDIUM1_FILL if geom else PLUS_FILL, edge=LENS_YELLOW if geom else PEC_BLUE)
+        ax.text(x + w / 2, y + 0.65, f"{name}.py", ha="center", fontsize=10, weight="bold")
+        ax.text(x + w / 2, y + 0.38, role[name], ha="center", fontsize=8, color=TEXT_INK)
+        ax.text(x + w / 2, y + 0.12, rust[name], ha="center", fontsize=7.5, color=GROUND_ORANGE)
+    for a, b in (("Quadrature", "Assembly"), ("Assembly", "Efie"), ("Efie", "Pmchwt"), ("Pmchwt", "Coupled")):
+        arrow(ax, (pos[a][0] + w + 0.02, pos[a][1] + h / 2), (pos[b][0] - 0.02, pos[b][1] + h / 2), lw=1.4)
+    arrow(ax, (pos["Efie"][0] + w / 2, pos["Efie"][1] - 0.02), (pos["FarField"][0] + w / 2, pos["FarField"][1] + h + 0.02),
+          lw=1.4)
+    ax.text(0.0, 3.95, "arrow = \"is imported by\";  no cycles", fontsize=9, color=MUTED_INK)
+    ax.text(0.0, -0.45, "yellow: geometry objects passed to every solver function (not imported by the chain)",
+            fontsize=8.5, color=MUTED_INK)
+    ax.text(0.0, -0.8, "orange text: Rust module holding the same code", fontsize=8.5, color=GROUND_ORANGE)
+    ax.text(9.2, 0.2, "standalone", fontsize=8, color=MUTED_INK)
+    save(fig, "CodeMapModules")
+
+
+def dataFlowFigure():
+    """The solve pipeline with the function that performs each step."""
+    fig, ax = plt.subplots(figsize=(11, 4.8))
+    blankAxes(ax, (-0.2, 11.2), (-0.4, 4.9))
+    steps = [((0.0, 3.7), "geometry", "rectGrid, icoSphere,\ntranslate"),
+             ((2.3, 3.7), "Mesh", "mergeMeshes\n(weld nodes)"),
+             ((4.6, 3.7), "RwgBasis", "edge → (T+, T−)"),
+             ((6.9, 3.7), "local tables", "farLocals +\npairLocal / nearK"),
+             ((9.2, 3.7), "matrix A", "assemble,\nfillZ / fillPmchwt /\nfillCoupled"),
+             ((9.2, 1.9), "solve", "np.linalg.solve\n(dense LU)"),
+             ((6.9, 1.9), "excitation", "planeWaveRhs /\ndelta gap"),
+             ((0.0, 0.2), "Zin, P_in", "inputImpedance"),
+             ((3.0, 0.2), "far field", "farFieldGrid → RCS, gain"),
+             ((6.3, 0.2), "P_rad", "radiatedPower\ncheck P_rad / P_in ≈ 1")]
+    w, h = 1.9, 1.05
+    for (x, y), title, fn in steps:
+        hw = 2.6 if title in ("far field", "P_rad") else w
+        box(ax, (x, y), hw, h, "", face=PLUS_FILL if y > 3 else (MEDIUM1_FILL if y > 1 else MEDIUM0_FILL),
+            edge=PEC_BLUE if y > 3 else (LENS_YELLOW if y > 1 else MUTED_INK))
+        ax.text(x + hw / 2, y + h - 0.27, title, ha="center", fontsize=10, weight="bold")
+        ax.text(x + hw / 2, y + 0.38, fn, ha="center", va="center", fontsize=7.8, color=MUTED_INK, family="monospace")
+    for a, b in (((1.92, 4.22), (2.28, 4.22)), ((4.22, 4.22), (4.58, 4.22)), ((6.52, 4.22), (6.88, 4.22)),
+                 ((8.82, 4.22), (9.18, 4.22)), ((10.15, 3.68), (10.15, 2.97)), ((8.82, 2.42), (9.18, 2.42))):
+        arrow(ax, a, b, lw=1.4)
+    for xEnd in (0.95, 4.3, 7.6):
+        arrow(ax, (10.15, 1.88), (xEnd, 1.27), color=MUTED_INK, lw=1.2)
+    ax.text(10.25, 1.55, "solution x", fontsize=9, color=MUTED_INK)
+    save(fig, "CodeMapDataFlow")
+
+
+def exercisesRoadmap():
+    stages = [("0", "Physics\nwarm-up", "derivations"), ("1", "Mesh +\nRWG", "N = 357 / 477"),
+              ("2", "Singular\nintegrals", "I₁ = 2.2810a"), ("3", "Operators\n(derive)", "Z, Y, K signs"),
+              ("4", "EFIE +\nMie test", "PEC sphere RCS"), ("5", "Feed, Zin,\ngain", "strip dipole"),
+              ("6", "PMCHWT", "dielectric sphere"), ("7", "Patch +\nlens", "P_rad/P_in = 1"),
+              ("8", "Speed-up", "vectorise"), ("9", "Rust port", "same digits")]
+    fig, ax = plt.subplots(figsize=(11.5, 3.6))
+    blankAxes(ax, (-0.2, 11.7), (-1.1, 2.9))
+    w = 1.08
+    for i, (num, name, check) in enumerate(stages):
+        x = i * 1.16
+        theory = num in ("0", "3")
+        box(ax, (x, 1.0), w, 1.25, "", face=MEDIUM0_FILL if theory else PLUS_FILL, edge=MUTED_INK if theory else PEC_BLUE)
+        ax.text(x + w / 2, 2.0, f"Stage {num}", ha="center", fontsize=8, color=MUTED_INK)
+        ax.text(x + w / 2, 1.5, name, ha="center", va="center", fontsize=7.6, weight="bold")
+        yCheck = 0.55 if i % 2 == 0 else 0.05
+        ax.plot([x + w / 2, x + w / 2], [1.0, yCheck + 0.05], color=PROBE_GREEN, lw=1.2)
+        ax.plot(x + w / 2, yCheck, "D", color=PROBE_GREEN, ms=6)
+        ax.text(x + w / 2, yCheck - 0.15, check, ha="center", va="top", fontsize=7.5, color="#00805f")
+        if i:
+            arrow(ax, (x - 0.08, 1.62), (x - 0.005, 1.62), color=MUTED_INK, lw=1, scale=8)
+    ax.text(0, 2.6, "Work left to right; do not start a stage until its checkpoint (green) reproduces.", fontsize=9.5)
+    ax.text(0, -1.0, "grey = pen-and-paper stages; blue = implement + test; §10 lists every golden number",
+            fontsize=8.5, color=MUTED_INK)
+    save(fig, "ExercisesRoadmap")
+
+
 def main():
     OUT_DIR.mkdir(exist_ok=True)
     for make in (problemSetup, equivalence, jumpTerm, coupledBlocks, farFieldGeometry, deltaGap,
                  triangleAnatomy, meshGenerators, rwgBasisFigure, basisOnMesh, junctionFigure, assemblyFigure,
                  quadratureFigure, kernelSplitFigure, edgeGeometryFigure, singularityAccuracyFigure,
-                 adaptiveSubdivisionFigure, nearFarFigure, conditioningFigure):
+                 adaptiveSubdivisionFigure, nearFarFigure, conditioningFigure,
+                 validationLadder, sphereConvergence, mieCurves, bugStagesFigure, moduleGraph, dataFlowFigure,
+                 exercisesRoadmap):
+        make()
+    # These plot cached solver runs; create the CSVs with ComputeValidationData.py.
+    for name, make in (("DipoleSweep", dipoleFigure), ("PatchSweep", patchSweepFigure), ("PatchPatterns", patternFigure)):
+        if not (DATA_DIR / f"{name}.csv").exists():
+            print(f"skipped {make.__name__}: Data/{name}.csv missing (run ComputeValidationData.py)")
+            continue
         make()
 
 

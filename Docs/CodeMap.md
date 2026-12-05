@@ -16,6 +16,10 @@
 
 Import graph (no cycles): `Quadrature ← Assembly ← Efie ← Pmchwt ← Coupled`; `Efie ← FarField`; `Feed` is standalone.
 
+![Python module graph with Rust counterparts](Images/CodeMapModules.svg)
+
+*Each box is a Python module, with its role and (orange) the Rust file that holds the same code. Arrows point from a module to the modules that import it. `Mesh` and `Rwg` are not in the chain: their objects are built by the caller and passed into every fill function.*
+
 Validation scripts: `Python/Validation/{PecSphereRcs, PlateDipole, DielectricSphereRcs, AirPatchLens, TunePatch}.py`.
 
 ## Rust (`Rust/Src/`)
@@ -36,6 +40,10 @@ Validation scripts: `Python/Validation/{PecSphereRcs, PlateDipole, DielectricSph
 Dependencies: `num-complex`, `rayon`, `nalgebra`. `#![allow(non_snake_case)]` is set because the organisation naming convention is UpperCamelCase for files/modules.
 
 ## Data flow of a solve
+
+![Data flow of a solve](Images/CodeMapDataFlow.svg)
+
+*Blue: geometry and matrix fill, which takes nearly all of the time. Yellow: excitation and solve. Grey: post-processing of the solution vector. The same pipeline as text:*
 
 ```
 geometry ──► Mesh ──► RwgBasis

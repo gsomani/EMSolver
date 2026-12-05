@@ -70,6 +70,8 @@ img { max-width:100%; height:auto; display:block; margin:1rem auto; background:#
 </tr>
 </tbody>
 </table>
+<p><img alt="The validation ladder" src="Images/ValidationLadder.svg" /></p>
+<p><em>The four tests form a ladder. Each one adds one group of new code on top of code the earlier tests have already verified, so when a test fails the suspect list is short.</em></p>
 <p><strong>Principle:</strong> use a reference that is independent of the discretisation (Mie, physics identities), and convergence under mesh refinement, rather than comparing the code to itself.</p>
 <h2 id="2-mie-references">2. Mie references</h2>
 <p>Size parameter $x=ka$, relative index $m=\sqrt{\varepsilon_r\mu_r}$ ($\mu_r=1$), Riccati–Bessel functions $\psi_n(z)=z\,j_n(z)$ and $\xi_n(z)=z\,h^{(1)}_n(z)$.</p>
@@ -83,9 +85,11 @@ b_n=\frac{\psi_n(mx)\,\psi_n'(x)-m\,\psi_n(x)\,\psi_n'(mx)}{\psi_n(mx)\,\xi_n'(x
 $$Q_{\rm back}=\frac{\sigma}{\pi a^2}=\frac{1}{x^2}\Big\lvert\sum_{n=1}^{n_{\max}}(-1)^n(2n+1)(a_n-b_n)\Big\rvert^{2},\qquad n_{\max}\approx x+4x^{1/3}+2 .$$</li>
 </ul>
 <p>The Rust version (<code>mieMonostatic</code>) uses the Bohren–Huffman logarithmic-derivative recurrence (downward for $D_n$, upward for $\psi,\chi$) and reproduces the SciPy-based Python value.</p>
+<p><img alt="Mie backscatter curves with the solver results" src="Images/ValidationMieCurves.svg" /></p>
+<p><em>Mie backscatter efficiency over $ka$ for both spheres, from <code>mieMonostaticPec</code> and <code>mieMonostatic</code> in the validation scripts. The open circles are the solver at $ka=1$ for icosphere subdivisions 1–3 (§3.1, §3.3), approaching the curve from below. $ka=1$ sits near the first resonance of the PEC sphere, so it is a sensitive test point. For the dielectric sphere it is below the strong internal resonances at $ka\gtrsim2$, which would need a much finer mesh ($\lambda_d=\lambda_0/2$ inside).</em></p>
 <p>Convention note: Mie references usually use $e^{-i\omega t}$; $\lvert\cdot\rvert^2$ quantities such as $Q_{\rm back}$ are identical in both conventions.</p>
 <h2 id="3-results">3. Results</h2>
-<h3 id="31-pec-sphere-mathplaceholder15end-mie-36376">3.1 PEC sphere, $ka=1$ (Mie: 3.6376)</h3>
+<h3 id="31-pec-sphere-mathplaceholder20end-mie-36376">3.1 PEC sphere, $ka=1$ (Mie: 3.6376)</h3>
 <table>
 <thead>
 <tr>
@@ -117,6 +121,8 @@ $$Q_{\rm back}=\frac{\sigma}{\pi a^2}=\frac{1}{x^2}\Big\lvert\sum_{n=1}^{n_{\max
 </tbody>
 </table>
 <p>(Subdivision 3: Rust only.)</p>
+<p><img alt="Convergence of the sphere tests" src="Images/ValidationSphereConvergence.svg" /></p>
+<p><em>The numbers of §3.1 and §3.3 as plots. Left: both solvers converge to Mie from below. Right: the error falls by about 4× each time the edge length halves, i.e. second-order convergence ($O(h^2)$), for both EFIE and PMCHWT. That the two converge at the same rate, with similar constants, suggests that the shared ingredients (flat facets, RWG, quadrature) limit the accuracy, not the near-$K$ treatment. Exercise 4.4 asks you to reproduce this plot.</em></p>
 <h3 id="32-strip-dipole-002-wide-20-segments-300-mhz-gap-at-the-centre">3.2 Strip dipole (0.02 λ wide, 20 segments, 300 MHz, gap at the centre)</h3>
 <table>
 <thead>
@@ -144,7 +150,9 @@ $$Q_{\rm back}=\frac{\sigma}{\pi a^2}=\frac{1}{x^2}\Big\lvert\sum_{n=1}^{n_{\max
 </tr>
 </tbody>
 </table>
-<h3 id="33-dielectric-sphere-mathplaceholder17end-mathplaceholder18end-mie-05358">3.3 Dielectric sphere, $\varepsilon_r=4$, $ka=1$ (Mie: 0.5358)</h3>
+<p><img alt="Strip dipole length sweep" src="Images/ValidationDipole.svg" /></p>
+<p><em>The same dipole swept from $0.40\lambda$ to $0.56\lambda$ (<code>ComputeValidationData.py dipole</code>). The table rows above are points on these curves. $\mathrm{Im}\,Z_{\rm in}$ crosses zero near $0.468\lambda$, a little shorter than $\lambda/2$ as expected for a dipole of finite width, where $\mathrm{Re}\,Z_{\rm in}\approx73\ \Omega$, close to thin-wire theory. The peak gain rises steadily with length (2.03 to 2.32 dBi) as the pattern narrows, and passes the 2.15 dBi of an ideal half-wave dipole at about $0.48\lambda$.</em></p>
+<h3 id="33-dielectric-sphere-mathplaceholder31end-mathplaceholder32end-mie-05358">3.3 Dielectric sphere, $\varepsilon_r=4$, $ka=1$ (Mie: 0.5358)</h3>
 <table>
 <thead>
 <tr>
@@ -232,11 +240,15 @@ $$Q_{\rm back}=\frac{\sigma}{\pi a^2}=\frac{1}{x^2}\Big\lvert\sum_{n=1}^{n_{\max
 </tr>
 </tbody>
 </table>
-<p>Patch frequency sweep (no lens): <code>Re Zin</code> peaks ≈190 Ω and <code>Im Zin</code> crosses zero at ≈316–320 MHz; gain flattens at ≈8.1 dBi.</p>
+<p>Patch frequency sweep (no lens): <code>Re Zin</code> peaks at ≈226 Ω at 316 MHz and <code>Im Zin</code> crosses zero at ≈318 MHz; broadside gain rises to a broad maximum of ≈8.17 dBi near 330 MHz.</p>
+<p><img alt="Patch frequency sweep" src="Images/ValidationPatchSweep.svg" /></p>
+<p><em>The patch without the lens, from 290 to 345 MHz, with 1 MHz steps around resonance (<code>ComputeValidationData.py patch</code>; the 300 and 318 MHz points match the table above). The impedance traces a classic parallel resonance: $\mathrm{Re}\,Z_{\rm in}$ peaks where $\mathrm{Im}\,Z_{\rm in}$ swings from inductive to capacitive. The zero crossing lies about 3 MHz below the cavity-model estimate (dotted line); the probe inductance accounts for that shift. $P_{\rm rad}/P_{\rm in}$ stays at 1.0000 (to within $5\times10^{-5}$) at every frequency.</em></p>
 <p><strong>Analytic cross-check (cavity model with Hammerstad fringing).</strong> With $W/h=6$ and $\varepsilon_e\approx1$,</p>
 <p>$$\frac{\Delta L}{h}=0.412\,\frac{(\varepsilon_e+0.3)(W/h+0.264)}{(\varepsilon_e-0.258)(W/h+0.8)}\approx0.665\ \Rightarrow\ \Delta L\approx0.033\lambda,$$</p>
 <p>$$L_{\rm eff}=0.4\lambda+2\Delta L\approx0.4665\lambda,\qquad f_{\rm res}=\frac{c}{2L_{\rm eff}}\approx321\ \text{MHz}.$$</p>
-<p>Solver: about 316–320 MHz (the probe inductance pulls it slightly lower).</p>
+<p>Solver: $\mathrm{Im}\,Z_{\rm in}=0$ at about 318 MHz (the probe inductance pulls it slightly lower).</p>
+<p><img alt="Radiation patterns with and without the lens" src="Images/ValidationPatterns.svg" /></p>
+<p><em>Gain cuts at 318 MHz in the E-plane (xz, the plane of the feed current) and the H-plane (yz), for the three cases of the table (<code>ComputeValidationData.py pattern</code>). The $\varepsilon_r=1$ lens (dashed) overlays the patch-alone curve everywhere, which is the "invisible lens" check carried out over the whole pattern rather than at one direction. The $\varepsilon_r=2.5$ lens raises broadside gain from 8.1 to 10.0 dBi and narrows the 3 dB beamwidth from about 63° to 51° (E-plane) and from 84° to 54° (H-plane). It also lifts the E-plane sidelobes near $\theta=\pm80°$ to about 0 dBi. The patch alone radiates strongly backwards (−0.7 dBi at $\theta=180°$) because the ground plate is only $0.5\lambda\times0.4\lambda$; the lens lowers that to −3.5 dBi.</em></p>
 <h3 id="what-these-checks-do-not-establish">What these checks do <em>not</em> establish</h3>
 <ul>
 <li>The patch impedance is not validated against an independent full-wave solver, only against a textbook model. The strip-dipole impedance is a consistency check, not a benchmark (thin-wire theory differs from strip + delta gap).</li>
@@ -244,6 +256,8 @@ $$Q_{\rm back}=\frac{\sigma}{\pi a^2}=\frac{1}{x^2}\Big\lvert\sum_{n=1}^{n_{\max
 <li>The coarse lens (≈0.26 λ_d edges) gives only indicative gain numbers.</li>
 </ul>
 <h2 id="4-the-three-real-bugs-and-how-each-was-caught">4. The three real bugs and how each was caught</h2>
+<p><img alt="Stage-by-stage comparison localises the far-field bug" src="Images/ValidationBugStages.svg" /></p>
+<p><em>How bug 3 was localised. The Rust and Python intermediate results were compared in pipeline order. Everything up to and including the solution vector agreed, so the error had to be in the far-field step. One sign in the magnetic term turned out to be wrong.</em></p>
 <table>
 <thead>
 <tr>

@@ -90,6 +90,8 @@ img { max-width:100%; height:auto; display:block; margin:1rem auto; background:#
 </tbody>
 </table>
 <p>Import graph (no cycles): <code>Quadrature ← Assembly ← Efie ← Pmchwt ← Coupled</code>; <code>Efie ← FarField</code>; <code>Feed</code> is standalone.</p>
+<p><img alt="Python module graph with Rust counterparts" src="Images/CodeMapModules.svg" /></p>
+<p><em>Each box is a Python module, with its role and (orange) the Rust file that holds the same code. Arrows point from a module to the modules that import it. <code>Mesh</code> and <code>Rwg</code> are not in the chain: their objects are built by the caller and passed into every fill function.</em></p>
 <p>Validation scripts: <code>Python/Validation/{PecSphereRcs, PlateDipole, DielectricSphereRcs, AirPatchLens, TunePatch}.py</code>.</p>
 <h2 id="rust-rustsrc">Rust (<code>Rust/Src/</code>)</h2>
 <table>
@@ -155,6 +157,8 @@ img { max-width:100%; height:auto; display:block; margin:1rem auto; background:#
 </table>
 <p>Dependencies: <code>num-complex</code>, <code>rayon</code>, <code>nalgebra</code>. <code>#![allow(non_snake_case)]</code> is set because the organisation naming convention is UpperCamelCase for files/modules.</p>
 <h2 id="data-flow-of-a-solve">Data flow of a solve</h2>
+<p><img alt="Data flow of a solve" src="Images/CodeMapDataFlow.svg" /></p>
+<p><em>Blue: geometry and matrix fill, which takes nearly all of the time. Yellow: excitation and solve. Grey: post-processing of the solution vector. The same pipeline as text:</em></p>
 <pre><code>geometry ──► Mesh ──► RwgBasis
                 │          │
                 ▼          ▼

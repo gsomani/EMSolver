@@ -10,6 +10,10 @@ How to use this file:
 
 Definition of done for the whole project: the **golden numbers** (§10) reproduce.
 
+![Exercise roadmap](Images/ExercisesRoadmap.svg)
+
+*The ten stages and the checkpoint that closes each one. Stages 0 and 3 are pen and paper; the others end with numbers your code must reproduce. Figures in the other documents show what several intermediate results should look like. They are linked from the exercises below, so you can compare your plots with them.*
+
 ---
 
 ## Stage 0: Physics warm-up (no code)
@@ -36,7 +40,7 @@ Definition of done for the whole project: the **golden numbers** (§10) reproduc
 
 **1.5 [Test]** Using 1.4, predict then verify: the patch `rectGrid(8×6)` ($T=96$, $B=28$) gives $N=130$; the ground plate $10\times8$ gives $N=222$. Now predict the *total* for patch, ground and a $2\times1$ probe welded into one mesh, using the junction rule. **Checkpoint: 357.** With the lens (80 triangles): **477**.
 
-**1.6 [Test]** Verify the RWG properties numerically on a random pair of triangles: (i) $\mathbf f\cdot\hat n_{\rm edge}=1$ on the shared edge, from both sides; (ii) $\mathbf f\cdot\hat n=0$ on the other four edges; (iii) $\nabla\!\cdot\mathbf f=\pm l/A$; (iv) $\int\nabla\!\cdot\mathbf f\,dS=0$ over the support.
+**1.6 [Test]** (Compare with the RWG figure in [Discretisation §2](Discretisation.md#2-rwg-basis-functions).) Verify the RWG properties numerically on a random pair of triangles: (i) $\mathbf f\cdot\hat n_{\rm edge}=1$ on the shared edge, from both sides; (ii) $\mathbf f\cdot\hat n=0$ on the other four edges; (iii) $\nabla\!\cdot\mathbf f=\pm l/A$; (iv) $\int\nabla\!\cdot\mathbf f\,dS=0$ over the support.
 
 **1.7 [Break]** Drop the sign $\sigma$ on $T^-$. Which of (i)–(iv) fail? What does that do to a matrix element $Z_{mn}$ for two basis functions sharing a triangle?
 
@@ -54,7 +58,7 @@ Definition of done for the whole project: the **golden numbers** (§10) reproduc
 
 * (a) Observation point at the centroid of an equilateral triangle of side $a$, in-plane: $I_1=\sqrt3\,\ln(2+\sqrt3)\,a\approx2.2810\,a$. Derive this closed form from the edge sum.
 * (b) Observation point at height $d=10a$ above the centroid: compare with plain 7-point quadrature; agreement to about $10^{-8}$ relative.
-* (c) Height $d=0.01a$ (nearly in-plane): compare with a brute-force reference (e.g. a $40\times40$ subdivision midpoint rule); agreement to about $10^{-4}$ or better.
+* (c) Height $d=0.01a$ (nearly in-plane): compare with a brute-force reference (the accuracy figure in [Numerics §2.1](Numerics.md#21-singularity-extraction) shows what plain and adaptive quadrature achieve) (e.g. a $40\times40$ subdivision midpoint rule); agreement to about $10^{-4}$ or better.
 
 **2.4 [Derive]** Derive $\mathbf I_{\rm vec}=\int(\mathbf r'-\mathbf r)/R\,dS'$ with the 2-D gradient theorem (Numerics §2.3). Show it vanishes at the centroid of an equilateral triangle, in-plane, by symmetry. **[Test]** against brute force at an off-centre point with $d\ne0$.
 
@@ -96,7 +100,7 @@ Explain each factor, in particular the $\tfrac14$ on the vector part but not on 
 
 **4.3 [Implement]** The Mie PEC sphere $Q_{\rm back}$. **[Test]** At $ka=1$ your Mie gives **3.6376**, and for $ka\to0$ it tends to $9(ka)^4$ (Rayleigh).
 
-**4.4 [Test]** Run subdivisions 1, 2 (and 3 if fast enough). **Checkpoint: 3.2367, 3.5387 (, 3.6130).** Plot $\log(\text{error})$ against $\log h$ and report the observed convergence order.
+**4.4 [Test]** Run subdivisions 1, 2 (and 3 if fast enough). **Checkpoint: 3.2367, 3.5387 (, 3.6130).** Plot $\log(\text{error})$ against $\log h$ and report the observed convergence order. (Compare with the convergence figure in [Validation §3](Validation.md#3-results).)
 
 **4.5 [Break]** (a) Change the near-pair threshold from $3(h_p+h_q)$ to $0.5(h_p+h_q)$. (b) Remove the analytic term (keep only the smooth remainder). Record the RCS against the mesh and explain which pairs are now wrong.
 
@@ -132,7 +136,7 @@ Explain each factor, in particular the $\tfrac14$ on the vector part but not on 
 
 ## Stage 6: PMCHWT dielectric body
 
-**6.1 [Implement]** The $K$ operator: far pairs by plain quadrature, $p=q$ exactly 0, near pairs by adaptive subdivision of the source triangle. Print the number of leaf sub-triangles per near pair as a function of distance.
+**6.1 [Implement]** The $K$ operator: far pairs by plain quadrature, $p=q$ exactly 0, near pairs by adaptive subdivision of the source triangle. Print the number of leaf sub-triangles per near pair as a function of distance. (The subdivision figure in [Numerics §3](Numerics.md#3-the-k-operator-and-its-difficulties) shows the expected pattern.)
 
 **6.2 [Implement]** `fillPmchwt` for two media, the block matrix $\left[\begin{smallmatrix}Z&K\\-K&Y\end{smallmatrix}\right]$, and the E and H plane-wave RHS ($\mathbf H=\hat k\times\mathbf e_0/\eta_0$).
 
@@ -168,7 +172,7 @@ Explain each factor, in particular the $\tfrac14$ on the vector part but not on 
 
 **7.8 [Break]** Remove the PEC–lens cross blocks (set the lens–PEC coupling to 0). What gain do you get with the lens present?
 
-**7.9 [Test]** Resonance by sweep: for the patch alone, $\mathrm{Re}\,Z_{\rm in}$ peaks at about 190–220 $\Omega$ and $\mathrm{Im}\,Z_{\rm in}$ crosses zero at about 316–320 MHz. Compare with the cavity-model estimate (about 321 MHz). Explain the sign of the discrepancy using the probe inductance.
+**7.9 [Test]** Resonance by sweep: for the patch alone, $\mathrm{Re}\,Z_{\rm in}$ peaks at about 226 $\Omega$ (316 MHz) and $\mathrm{Im}\,Z_{\rm in}$ crosses zero at about 318 MHz. Compare with the cavity-model estimate (about 321 MHz). Explain the sign of the discrepancy using the probe inductance. (Your sweep should resemble the patch-sweep figure in [Validation §3.4](Validation.md#34-air-patch-lens).)
 
 **7.10 [Design]** Why does a thin dielectric *substrate under the patch* need new machinery? Sketch the junction functions for a PEC patch touching a dielectric surface.
 

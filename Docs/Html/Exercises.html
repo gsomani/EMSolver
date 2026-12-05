@@ -41,6 +41,8 @@ img { max-width:100%; height:auto; display:block; margin:1rem auto; background:#
 <li>Use the conventions of <code>Index.md</code> (time dependence $e^{+j\omega t}$) from the start; mixing conventions is the most common source of sign bugs.</li>
 </ul>
 <p>Definition of done for the whole project: the <strong>golden numbers</strong> (§10) reproduce.</p>
+<p><img alt="Exercise roadmap" src="Images/ExercisesRoadmap.svg" /></p>
+<p><em>The ten stages and the checkpoint that closes each one. Stages 0 and 3 are pen and paper; the others end with numbers your code must reproduce. Figures in the other documents show what several intermediate results should look like. They are linked from the exercises below, so you can compare your plots with them.</em></p>
 <hr />
 <h2 id="stage-0-physics-warm-up-no-code">Stage 0: Physics warm-up (no code)</h2>
 <p><strong>0.1 [Derive]</strong> Starting from $\nabla\times\mathbf E=-j\omega\mu\mathbf H$ and $\nabla\times\mathbf H=j\omega\varepsilon\mathbf E+\mathbf J$, show that for sources in a homogeneous medium $\mathbf E=-j\omega\mathbf A-\nabla\phi$ with $\mathbf A=\mu\!\int G\mathbf J$, and find $\phi$ in terms of $\nabla\!\cdot\mathbf J$.</p>
@@ -54,7 +56,7 @@ img { max-width:100%; height:auto; display:block; margin:1rem auto; background:#
 <p><strong>1.3 [Implement]</strong> RWG construction from the edge→owners map, including the local-vertex convention (vertex opposite the edge).</p>
 <p><strong>1.4 [Derive]</strong> For an open sheet with $T$ triangles and $B$ boundary edges, show the number of RWG functions is $N=(3T-B)/2$.</p>
 <p><strong>1.5 [Test]</strong> Using 1.4, predict then verify: the patch <code>rectGrid(8×6)</code> ($T=96$, $B=28$) gives $N=130$; the ground plate $10\times8$ gives $N=222$. Now predict the <em>total</em> for patch, ground and a $2\times1$ probe welded into one mesh, using the junction rule. <strong>Checkpoint: 357.</strong> With the lens (80 triangles): <strong>477</strong>.</p>
-<p><strong>1.6 [Test]</strong> Verify the RWG properties numerically on a random pair of triangles: (i) $\mathbf f\cdot\hat n_{\rm edge}=1$ on the shared edge, from both sides; (ii) $\mathbf f\cdot\hat n=0$ on the other four edges; (iii) $\nabla\!\cdot\mathbf f=\pm l/A$; (iv) $\int\nabla\!\cdot\mathbf f\,dS=0$ over the support.</p>
+<p><strong>1.6 [Test]</strong> (Compare with the RWG figure in <a href="Discretisation.html#2-rwg-basis-functions">Discretisation §2</a>.) Verify the RWG properties numerically on a random pair of triangles: (i) $\mathbf f\cdot\hat n_{\rm edge}=1$ on the shared edge, from both sides; (ii) $\mathbf f\cdot\hat n=0$ on the other four edges; (iii) $\nabla\!\cdot\mathbf f=\pm l/A$; (iv) $\int\nabla\!\cdot\mathbf f\,dS=0$ over the support.</p>
 <p><strong>1.7 [Break]</strong> Drop the sign $\sigma$ on $T^-$. Which of (i)–(iv) fail? What does that do to a matrix element $Z_{mn}$ for two basis functions sharing a triangle?</p>
 <p><strong>1.8 [Design]</strong> Why does the code give <em>each triangle</em> a list <code>perTri</code> of <code>(basis, local vertex, sign)</code> rather than storing per-basis vertex coordinates?</p>
 <hr />
@@ -65,7 +67,7 @@ img { max-width:100%; height:auto; display:block; margin:1rem auto; background:#
 <ul>
 <li>(a) Observation point at the centroid of an equilateral triangle of side $a$, in-plane: $I_1=\sqrt3\,\ln(2+\sqrt3)\,a\approx2.2810\,a$. Derive this closed form from the edge sum.</li>
 <li>(b) Observation point at height $d=10a$ above the centroid: compare with plain 7-point quadrature; agreement to about $10^{-8}$ relative.</li>
-<li>(c) Height $d=0.01a$ (nearly in-plane): compare with a brute-force reference (e.g. a $40\times40$ subdivision midpoint rule); agreement to about $10^{-4}$ or better.</li>
+<li>(c) Height $d=0.01a$ (nearly in-plane): compare with a brute-force reference (the accuracy figure in <a href="Numerics.html#21-singularity-extraction">Numerics §2.1</a> shows what plain and adaptive quadrature achieve) (e.g. a $40\times40$ subdivision midpoint rule); agreement to about $10^{-4}$ or better.</li>
 </ul>
 <p><strong>2.4 [Derive]</strong> Derive $\mathbf I_{\rm vec}=\int(\mathbf r'-\mathbf r)/R\,dS'$ with the 2-D gradient theorem (Numerics §2.3). Show it vanishes at the centroid of an equilateral triangle, in-plane, by symmetry. <strong>[Test]</strong> against brute force at an off-centre point with $d\ne0$.</p>
 <p><strong>2.5 [Test]</strong> Near-pair integrals: implement <code>pairLocal(near=True)</code> for $V^{\rm loc}$ and $S^{\rm loc}$ and test on <em>two coincident unit triangles</em> against a brute-force reference (high-order Duffy or very fine subdivision). Target: relative error below $10^{-3}$ for $S^{\rm loc}$.</p>
@@ -88,7 +90,7 @@ Explain each factor, in particular the $\tfrac14$ on the vector part but not on 
 <p><strong>4.1 [Implement]</strong> <code>fillZ</code>: (a) local tables for all triangle pairs using plain quadrature plus singularity extraction for near pairs; (b) scatter into the $N\times N$ matrix. Keep the loops simple first; vectorise only after the checkpoint passes.</p>
 <p><strong>4.2 [Implement]</strong> Plane-wave RHS $V_m=\int\mathbf f_m\cdot\mathbf E^{\rm inc}$, the far field $r\mathbf E$, and $\sigma=4\pi\lvert r\mathbf E\rvert^2/\lvert\mathbf E^{\rm inc}\rvert^2$.</p>
 <p><strong>4.3 [Implement]</strong> The Mie PEC sphere $Q_{\rm back}$. <strong>[Test]</strong> At $ka=1$ your Mie gives <strong>3.6376</strong>, and for $ka\to0$ it tends to $9(ka)^4$ (Rayleigh).</p>
-<p><strong>4.4 [Test]</strong> Run subdivisions 1, 2 (and 3 if fast enough). <strong>Checkpoint: 3.2367, 3.5387 (, 3.6130).</strong> Plot $\log(\text{error})$ against $\log h$ and report the observed convergence order.</p>
+<p><strong>4.4 [Test]</strong> Run subdivisions 1, 2 (and 3 if fast enough). <strong>Checkpoint: 3.2367, 3.5387 (, 3.6130).</strong> Plot $\log(\text{error})$ against $\log h$ and report the observed convergence order. (Compare with the convergence figure in <a href="Validation.html#3-results">Validation §3</a>.)</p>
 <p><strong>4.5 [Break]</strong> (a) Change the near-pair threshold from $3(h_p+h_q)$ to $0.5(h_p+h_q)$. (b) Remove the analytic term (keep only the smooth remainder). Record the RCS against the mesh and explain which pairs are now wrong.</p>
 <p><strong>4.6 [Break]</strong> Flip the sign $\sigma$ of half of the basis functions. Predict whether $Z$ stays symmetric and what happens to the solution.</p>
 <p><strong>4.7 [Test]</strong> $Z$ is complex <strong>symmetric</strong> ($Z=Z^{T}$, not Hermitian) for a reciprocal problem. Measure $\max\lvert Z-Z^T\rvert/\max\lvert Z\rvert$ for the 120-edge sphere. Is it exactly zero? Why or why not? What size of asymmetry would indicate a bug?</p>
@@ -129,7 +131,7 @@ Explain each factor, in particular the $\tfrac14$ on the vector part but not on 
 <p><strong>5.6 [Test]</strong> Show that the directivity integrates to $4\pi$: $\oint G\,d\Omega=4\pi$ (gain equals directivity, lossless).</p>
 <hr />
 <h2 id="stage-6-pmchwt-dielectric-body">Stage 6: PMCHWT dielectric body</h2>
-<p><strong>6.1 [Implement]</strong> The $K$ operator: far pairs by plain quadrature, $p=q$ exactly 0, near pairs by adaptive subdivision of the source triangle. Print the number of leaf sub-triangles per near pair as a function of distance.</p>
+<p><strong>6.1 [Implement]</strong> The $K$ operator: far pairs by plain quadrature, $p=q$ exactly 0, near pairs by adaptive subdivision of the source triangle. Print the number of leaf sub-triangles per near pair as a function of distance. (The subdivision figure in <a href="Numerics.html#3-the-k-operator-and-its-difficulties">Numerics §3</a> shows the expected pattern.)</p>
 <p><strong>6.2 [Implement]</strong> <code>fillPmchwt</code> for two media, the block matrix $\left[\begin{smallmatrix}Z&amp;K\\-K&amp;Y\end{smallmatrix}\right]$, and the E and H plane-wave RHS ($\mathbf H=\hat k\times\mathbf e_0/\eta_0$).</p>
 <p><strong>6.3 [Implement]</strong> The far field with both $\mathbf J$ and $\mathbf M$: $r\mathbf E=-\frac{jk}{4\pi}\big[\eta_0\mathbf N_t-\hat r\times\mathbf L\big]$.</p>
 <p><strong>6.4 [Test]</strong> $\varepsilon_r=1$: the body is invisible, so the <em>scattered far field</em> of the solution must vanish (compare $\sigma/\pi$ with the $\varepsilon_r=4$ value). Note what the currents themselves are (they are <strong>not</strong> zero; derive what they must equal). This is a strong test of <em>all</em> signs in the block matrix. <strong>[Test]</strong> $\varepsilon_r=4$, $ka=1$, subdivisions 1, 2: <strong>checkpoint 0.4596, 0.5168</strong> (Mie 0.5358); subdivision 3: 0.5311.</p>
@@ -147,7 +149,7 @@ Explain each factor, in particular the $\tfrac14$ on the vector part but not on 
 <p><strong>7.6 [Test]</strong> $\varepsilon_r=2.5$ lens: $Z_{\rm in}=56.50+j113.89$, gain $9.75$ dBi, $P_{\rm rad}/P_{\rm in}=1.000$.</p>
 <p><strong>7.7 [Break]</strong> Flip the sign of only $K^0[:,L]$ (PEC rows), i.e. the coupling of the lens $\mathbf M$ into the PEC equations. Predict then observe the effect on (a) $P_{\rm rad}/P_{\rm in}$ and (b) the $\varepsilon_r=1$ result (compare 7.5). Repeat for $-K^0[L,:]$. Record the numbers.</p>
 <p><strong>7.8 [Break]</strong> Remove the PEC–lens cross blocks (set the lens–PEC coupling to 0). What gain do you get with the lens present?</p>
-<p><strong>7.9 [Test]</strong> Resonance by sweep: for the patch alone, $\mathrm{Re}\,Z_{\rm in}$ peaks at about 190–220 $\Omega$ and $\mathrm{Im}\,Z_{\rm in}$ crosses zero at about 316–320 MHz. Compare with the cavity-model estimate (about 321 MHz). Explain the sign of the discrepancy using the probe inductance.</p>
+<p><strong>7.9 [Test]</strong> Resonance by sweep: for the patch alone, $\mathrm{Re}\,Z_{\rm in}$ peaks at about 226 $\Omega$ (316 MHz) and $\mathrm{Im}\,Z_{\rm in}$ crosses zero at about 318 MHz. Compare with the cavity-model estimate (about 321 MHz). Explain the sign of the discrepancy using the probe inductance. (Your sweep should resemble the patch-sweep figure in <a href="Validation.html#34-air-patch-lens">Validation §3.4</a>.)</p>
 <p><strong>7.10 [Design]</strong> Why does a thin dielectric <em>substrate under the patch</em> need new machinery? Sketch the junction functions for a PEC patch touching a dielectric surface.</p>
 <hr />
 <h2 id="stage-8-performance-and-numerical-design">Stage 8: Performance and numerical design</h2>
