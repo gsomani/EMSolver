@@ -75,7 +75,7 @@ Local vertex $k$ of triangle `tri` is the vertex **opposite** the edge `(tri[(k+
 
 Expand $\mathbf J\approx\sum_n c_n\mathbf f_n$ and test with $\mathbf f_m$. The EFIE becomes $\sum_n Z_{mn}c_n=V_m$.
 
-"Testing" means: we cannot make $\hat n\times\mathbf E=0$ hold at every point with finitely many unknowns, so we require instead that the residual field has zero weighted average $\int\mathbf f_m\cdot\mathbf E\,dS=0$ against each of the $N$ basis functions. That gives $N$ equations for $N$ unknowns. Using the same functions for testing as for expansion (Galerkin) makes $Z$ symmetric, and it lets the integration by parts of Physics §5 move one derivative onto the test function, so no derivative of $G$ is needed in $Z$ or $Y$.
+"Testing" means: we cannot make $\hat n\times\mathbf E=0$ hold at every point with finitely many unknowns, so we require instead that the residual field has zero weighted average $\int\mathbf f_m\cdot\mathbf E\,dS=0$ against each of the $N$ basis functions. That gives $N$ equations for $N$ unknowns. Using the same functions for testing as for expansion (Galerkin) makes the exact $Z$ symmetric (the computed one up to quadrature error, see Physics §5), and it lets the integration by parts of Physics §5 move one derivative onto the test function, so no derivative of $G$ is needed in $Z$ or $Y$.
 
 For one triangle pair $(p,q)$ and local vertices $(a,b)$ define three **local integrals**, the only expensive quantities:
 

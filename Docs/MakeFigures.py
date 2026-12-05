@@ -2,7 +2,7 @@
 """Draw the explanatory diagrams used in Physics.md and Discretisation.md.
 
 Usage:  python3 MakeFigures.py [--preview DIR]   (needs numpy + matplotlib)
-Writes SVG files to ./Images/. The mesh and RWG figures are computed from the solver's own
+Writes SVG files to ./Images/ (about 30 s; the conditioning figure solves a small EFIE sweep). The mesh and RWG figures are computed from the solver's own
 Mesh / RwgBasis classes, so they show exactly what the code builds.
 --preview DIR additionally writes PNG copies to DIR for quick viewing.
 """
@@ -19,6 +19,8 @@ DOCS_DIR = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(DOCS_DIR.parent / "Python"))
 from Bem.Mesh import Mesh, rectGrid, icoSphere, mergeMeshes  # noqa: E402
 from Bem.Rwg import RwgBasis  # noqa: E402
+from Bem.Quadrature import TRI_BARY, TRI_WEIGHTS  # noqa: E402
+from Bem.Efie import analyticPotentials  # noqa: E402
 
 OUT_DIR = DOCS_DIR / "Images"
 PREVIEW_DIR = pathlib.Path(sys.argv[sys.argv.index("--preview") + 1]) if "--preview" in sys.argv else None
@@ -535,10 +537,241 @@ def assemblyFigure():
     save(fig, "DiscretisationAssembly")
 
 
+# ---------------------------------------------------------------- Numerics figures
+
+def quadratureFigure():
+    """Radon 7-point rule on the reference triangle and its image on a physical triangle."""
+    fig, axes = plt.subplots(1, 2, figsize=(10, 4.2))
+    ref = np.array([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]])
+    phys = np.array([[0.3, 0.1], [2.2, 0.5], [0.9, 1.9]])
+    for ax, verts, title in ((axes[0], ref, "reference triangle, barycentric $(\\lambda_0,\\lambda_1,\\lambda_2)$"),
+                             (axes[1], phys, "physical triangle: $\\mathbf{r}_q=\\sum_i\\lambda_i\\mathbf{v}_i$, weight $w_qA$")):
+        ax.add_patch(Polygon(verts, facecolor=PLUS_FILL, edgecolor=PEC_BLUE, lw=1.5))
+        pts = TRI_BARY @ verts
+        groups = [(slice(0, 1), TEXT_INK, "centroid, $w=0.225$"),
+                  (slice(1, 4), PEC_BLUE, "$(a_2,a_2,b_2)$, $w\\approx0.1259$"),
+                  (slice(4, 7), GROUND_ORANGE, "$(a_3,a_3,b_3)$, $w\\approx0.1324$")]
+        for sl, col, lbl in groups:
+            ax.scatter(pts[sl, 0], pts[sl, 1], s=TRI_WEIGHTS[sl] * 900, color=col, edgecolor="white",
+                       linewidth=1.5, zorder=3, label=lbl)
+        for k, v in enumerate(verts):
+            ax.text(v[0] + (-0.06 if k != 1 else 0.04), v[1] - 0.09, f"$\\mathbf{{v}}_{k}$", fontsize=11,
+                    ha="right" if k != 1 else "left")
+        ax.set_aspect("equal"); ax.axis("off"); ax.set_title(title, fontsize=10)
+        pad = 0.15 * np.ptp(verts, axis=0).max()
+        ax.set_xlim(verts[:, 0].min() - pad, verts[:, 0].max() + pad)
+        ax.set_ylim(verts[:, 1].min() - pad, verts[:, 1].max() + pad)
+    axes[0].legend(loc="upper right", frameon=False, fontsize=9, bbox_to_anchor=(1.25, 1.0))
+    fig.text(0.5, 0.0, "marker area ∝ weight; exact for polynomials of degree ≤ 5", ha="center", fontsize=9,
+             color=MUTED_INK)
+    save(fig, "NumericsQuadrature")
+
+
+def kernelSplitFigure():
+    """G = 1/(4 pi R) + smooth remainder, plotted against kR."""
+    kr = np.linspace(1e-3, 3 * np.pi, 600)
+    fig, ax = plt.subplots(figsize=(7.4, 4.0))
+    smooth = (np.exp(-1j * kr) - 1) / kr      # 4 pi R G / R scaled: values in units of k/(4 pi)
+    ax.plot(kr, 1 / kr, color=GAP_RED, lw=2, label="singular part $1/(4\\pi R)$  (analytic)")
+    ax.plot(kr, smooth.real, color=PEC_BLUE, lw=2, label="smooth part, real")
+    ax.plot(kr, smooth.imag, color=GROUND_ORANGE, lw=2, ls="--", label="smooth part, imaginary")
+    ax.plot([0], [-1], "o", color=GROUND_ORANGE, ms=7, zorder=4)
+    ax.annotate("finite at $R=0$: $-jk/4\\pi$", (0, -1), (1.2, -1.45), fontsize=9,
+                arrowprops=dict(arrowstyle="-", color=MUTED_INK, lw=0.8))
+    ax.axhline(0, color="#cccccc", lw=0.8, zorder=0)
+    ax.set_ylim(-1.7, 3.2); ax.set_xlim(0, 3 * np.pi)
+    ax.set_xlabel("$kR$", color=MUTED_INK); ax.set_ylabel("value × $4\\pi/k$", color=MUTED_INK)
+    for side in ("top", "right"):
+        ax.spines[side].set_visible(False)
+    ax.tick_params(colors=MUTED_INK)
+    ax.legend(frameon=False, fontsize=9, loc="upper right")
+    ax.set_title("$G=\\dfrac{e^{-jkR}}{4\\pi R}=\\dfrac{1}{4\\pi R}+\\dfrac{e^{-jkR}-1}{4\\pi R}$", fontsize=11)
+    save(fig, "NumericsKernelSplit")
+
+
+def edgeGeometryFigure():
+    """Quantities used per edge in the analytic I1 / Ivec formulas."""
+    fig, axes = plt.subplots(1, 2, figsize=(11.5, 4.6), gridspec_kw={"width_ratios": [1.45, 1]})
+    ax = axes[0]
+    tri = np.array([[0.0, 0.0], [4.0, 0.0], [1.3, 3.0]])
+    ax.add_patch(Polygon(tri, facecolor=PLUS_FILL, edgecolor=PEC_BLUE, lw=1.5))
+    a, b = tri[0], tri[1]
+    ax.plot(*zip(a, b), color=GAP_RED, lw=3)
+    ax.plot([-1.4, 5.2], [0, 0], color=GAP_RED, lw=0.8, ls=":")
+    rp = np.array([1.9, 1.1])
+    ax.plot(*rp, "o", color=TEXT_INK, ms=6); ax.text(rp[0] + 0.1, rp[1] + 0.12, r"$\mathbf{r}_p$", fontsize=13)
+    foot = np.array([rp[0], 0.0])
+    ax.plot(*zip(rp, foot), color=PROBE_GREEN, lw=2)
+    ax.text(rp[0] + 0.08, 0.5, r"$P_0$", fontsize=12, color="#00805f")
+    ax.annotate("", (a[0], -0.35), (foot[0], -0.35), arrowprops=dict(arrowstyle="<->", color=MUTED_INK))
+    ax.text((a[0] + foot[0]) / 2, -0.7, r"$-l^-$", ha="center", fontsize=11)
+    ax.annotate("", (foot[0], -0.35), (b[0], -0.35), arrowprops=dict(arrowstyle="<->", color=MUTED_INK))
+    ax.text((foot[0] + b[0]) / 2, -0.7, r"$l^+$", ha="center", fontsize=11)
+    ax.plot(*zip(rp, a), color=MUTED_INK, lw=1, ls="--"); ax.plot(*zip(rp, b), color=MUTED_INK, lw=1, ls="--")
+    ax.text(0.65, 0.75, r"$R^-$", fontsize=11, color=MUTED_INK); ax.text(3.0, 0.75, r"$R^+$", fontsize=11, color=MUTED_INK)
+    ax.text(a[0] - 0.35, a[1] + 0.05, r"$\mathbf{a}$", fontsize=13); ax.text(b[0] + 0.1, b[1] + 0.05, r"$\mathbf{b}$", fontsize=13)
+    arrow(ax, (3.0, 0.0), (3.7, 0.0), color=TEXT_INK, lw=1.4); ax.text(3.35, 0.12, r"$\hat t$", fontsize=12)
+    arrow(ax, (3.3, 0.0), (3.3, -0.6), color=TEXT_INK, lw=1.4); ax.text(3.4, -0.55, r"$\hat u$", fontsize=12)
+    ax.text(-1.3, 2.75, "top view (triangle plane)", fontsize=10)
+    ax.text(-1.3, 2.4, "one edge shown; the sum runs over all three", fontsize=8, color=MUTED_INK)
+    ax.text(-1.3, -1.25, r"trap: $\mathbf{r}_p$ on the dotted extension with $l^\pm<0$ makes $R+l\to0$;"
+            r" use $R-l=R_0^2/(R+l)$", fontsize=9, color=MUTED_INK)
+    blankAxes(ax, (-1.4, 5.3), (-1.4, 3.2))
+
+    ax = axes[1]
+    ax.plot([-0.2, 3.6], [0, 0], color=PEC_BLUE, lw=4, solid_capstyle="butt")
+    ax.text(3.0, -0.35, "triangle (edge-on)", fontsize=9, color=PEC_BLUE, ha="center")
+    r = np.array([1.4, 1.6])
+    ax.plot(*r, "o", color=GROUND_ORANGE, ms=7); ax.text(r[0] + 0.12, r[1] + 0.05, r"$\mathbf{r}$", fontsize=13)
+    ax.plot(r[0], 0, "o", color=TEXT_INK, ms=6); ax.text(r[0] + 0.1, -0.3, r"$\mathbf{r}_p$", fontsize=12)
+    ax.annotate("", (r[0], 0.03), (r[0], r[1] - 0.08), arrowprops=dict(arrowstyle="<->", color=GROUND_ORANGE))
+    ax.text(r[0] + 0.1, 0.75, r"$d$", fontsize=13, color=GROUND_ORANGE)
+    arrow(ax, (2.6, 0), (2.6, 0.8)); ax.text(2.7, 0.6, r"$\hat n$", fontsize=12)
+    ax.plot(0.0, 0.0, "s", color=GAP_RED, ms=7)
+    ax.text(-0.1, 0.18, "edge line\n(end-on)", fontsize=8, color=GAP_RED, ha="center")
+    ax.plot([r[0], 0.0], [r[1], 0], color=MUTED_INK, lw=1, ls="--")
+    ax.text(0.45, 1.0, r"$R_0$", fontsize=12, color=MUTED_INK)
+    ax.annotate("", (0.0, -0.55), (r[0], -0.55), arrowprops=dict(arrowstyle="<->", color="#00805f"))
+    ax.text(r[0] / 2, -0.5, r"$P_0$", fontsize=11, color="#00805f", ha="center", va="bottom")
+    ax.text(2.0, 1.6, r"$R_0^2=P_0^2+d^2$", fontsize=11)
+    ax.text(-0.2, 2.25, "side view, looking along the edge", fontsize=10)
+    ax.text(-0.2, -0.95, r"$|d|$ term = solid angle; dropped when $|d|<10^{-14}\,l_e$", fontsize=9, color=MUTED_INK)
+    blankAxes(ax, (-0.5, 3.8), (-1.1, 2.5))
+    save(fig, "NumericsEdgeGeometry")
+
+
+def subdivideOneOverR(r, verts, maxDepth=7):
+    """int 1/R dS' with the adaptive rule of Pmchwt.nearK; returns (value, leaves)."""
+    total, leaves, stack = 0.0, [], [(verts[0], verts[1], verts[2], 0)]
+    while stack:
+        a0, a1, a2, depth = stack.pop()
+        cen = (a0 + a1 + a2) / 3
+        size = max(np.linalg.norm(a1 - a0), np.linalg.norm(a2 - a1), np.linalg.norm(a0 - a2))
+        if size > 0.5 * np.linalg.norm(r - cen) and depth < maxDepth:
+            m01, m12, m20 = (a0 + a1) / 2, (a1 + a2) / 2, (a2 + a0) / 2
+            stack += [(a0, m01, m20, depth + 1), (m01, a1, m12, depth + 1),
+                      (m20, m12, a2, depth + 1), (m01, m12, m20, depth + 1)]
+            continue
+        area = 0.5 * np.linalg.norm(np.cross(a1 - a0, a2 - a0))
+        x = TRI_BARY @ np.array([a0, a1, a2])
+        total += np.sum(TRI_WEIGHTS * area / np.linalg.norm(r - x, axis=1))
+        leaves.append((np.array([a0, a1, a2]), depth))
+    return total, leaves
+
+
+def singularityAccuracyFigure():
+    """Relative error of int 1/R dS' versus distance: 7-point, adaptive subdivision, vs the analytic value."""
+    verts = np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.35, 0.9, 0.0]])
+    normal = np.array([0.0, 0.0, 1.0])
+    h = np.sqrt(0.5 * 0.9)
+    cen = verts.mean(0)
+    dist = h * np.logspace(-3, 1, 40)
+    cases = {"above centroid": cen[None, :] + dist[:, None] * normal,
+             "in plane, beyond edge v0–v1": np.array([0.5, 0.0, 0.0]) - dist[:, None] * np.array([0, 1.0, 0])}
+    fig, ax = plt.subplots(figsize=(7.6, 4.4))
+    styles = {"above centroid": "-", "in plane, beyond edge v0–v1": "--"}
+    for name, pts in cases.items():
+        exact, _ = analyticPotentials(pts, verts, normal)
+        plain = np.array([np.sum(TRI_WEIGHTS * 0.45 / np.linalg.norm(p - TRI_BARY @ verts, axis=1)) for p in pts])
+        adaptive = np.array([subdivideOneOverR(p, verts)[0] for p in pts])
+        ax.loglog(dist / h, np.abs(plain - exact) / exact, color=GAP_RED, ls=styles[name], lw=2,
+                  label=f"7-point rule, {name}")
+        ax.loglog(dist / h, np.maximum(np.abs(adaptive - exact) / exact, 1e-16), color=PEC_BLUE, ls=styles[name],
+                  lw=2, label=f"adaptive subdivision, {name}")
+    ax.axhline(1e-3, color="#bbbbbb", lw=0.8, zorder=0)
+    ax.text(12, 1.3e-3, "0.1 %", fontsize=8, color=MUTED_INK, ha="right")
+    ax.set_xlabel(r"distance / $h$   ($h=\sqrt{A}$)", color=MUTED_INK)
+    ax.set_ylabel(r"relative error of $\int_T dS'/R$", color=MUTED_INK)
+    ax.set_title("Error against the analytic integral (singularity extraction uses the analytic value)",
+                 fontsize=10)
+    for side in ("top", "right"):
+        ax.spines[side].set_visible(False)
+    ax.tick_params(colors=MUTED_INK, which="both")
+    ax.legend(frameon=False, fontsize=8, loc="upper right")
+    save(fig, "NumericsSingularityAccuracy")
+
+
+def adaptiveSubdivisionFigure():
+    """Leaves produced by the near-K subdivision rule for two observation points."""
+    src = np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.45, 0.9, 0.0]])
+    obsTri = np.array([[0.0, 0.0, 0.0], [0.45, -0.9, 0.0], [1.0, 0.0, 0.0]])
+    obsPts = TRI_BARY @ obsTri
+    picks = [(obsPts[0], "outer point = centroid of neighbour"), (obsPts[4], "outer point close to shared edge")]
+    fig, axes = plt.subplots(1, 2, figsize=(10.5, 4.6))
+    cmap = matplotlib.colors.LinearSegmentedColormap.from_list("depth", ["#eef4fc", PEC_BLUE])
+    for ax, (r, title) in zip(axes, picks):
+        _, leaves = subdivideOneOverR(r, src)
+        maxD = max(d for _, d in leaves)
+        for tri, d in leaves:
+            ax.add_patch(Polygon(tri[:, :2], facecolor=cmap(d / 7), edgecolor=EDGE_INK, lw=0.3))
+        ax.add_patch(Polygon(obsTri[:, :2], facecolor=MINUS_FILL, edgecolor=EDGE_INK, lw=0.8))
+        ax.scatter(obsPts[:, 0], obsPts[:, 1], s=12, color=MUTED_INK, zorder=3)
+        ax.plot(r[0], r[1], "o", color=GAP_RED, ms=7, zorder=4)
+        ax.text(0.5, 0.55, "source $T_q$", ha="center", fontsize=10)
+        ax.text(0.5, -0.6, "observation $T_p$", ha="center", fontsize=10)
+        blankAxes(ax, (-0.1, 1.1), (-1.0, 1.0))
+        ax.set_title(f"{title}: {len(leaves)} leaves, max depth {maxD}", fontsize=9)
+    fig.text(0.5, 0.02, "split while size > 0.5 · distance(r, sub-triangle centroid), depth ≤ 7; "
+             "darker = deeper; 7-point rule on every leaf", ha="center", fontsize=9, color=MUTED_INK)
+    save(fig, "NumericsAdaptiveSubdivision")
+
+
+def nearFarFigure():
+    """Which source triangles count as 'near' for one observation triangle, EFIE vs PMCHWT rules."""
+    plate = rectGrid([0, 0, 0], [1.0, 0, 0], [0, 1.0, 0], 10, 10)
+    h = np.sqrt(plate.areas)
+    p = int(np.argmin(np.linalg.norm(plate.centroids - [0.47, 0.52, 0], axis=1)))
+    dist = np.linalg.norm(plate.centroids - plate.centroids[p], axis=1)
+    fig, axes = plt.subplots(1, 2, figsize=(10, 5.0))
+    for ax, factor, title in ((axes[0], 3.0, "EFIE (fillZ): $d<3\\,(h_p+h_q)$"),
+                              (axes[1], 1.5, "PMCHWT / coupled: $d<1.5\\,(h_p+h_q)$")):
+        near = dist < factor * (h[p] + h)
+        for t, tri in enumerate(plate.tris):
+            col = GAP_RED if t == p else (PLUS_FILL if near[t] else "white")
+            ax.add_patch(Polygon(plate.nodes[tri][:, :2], facecolor=col, edgecolor="#9a9a9a", lw=0.5))
+        radius = factor * 2 * h[p]
+        ax.add_patch(Circle(plate.centroids[p][:2], radius, fill=False, edgecolor=PEC_BLUE, lw=1.2, ls="--"))
+        blankAxes(ax, (-0.02, 1.02), (-0.08, 1.02))
+        ax.set_title(f"{title}: {int(near.sum())} of {len(near)} near", fontsize=10)
+    fig.text(0.5, 0.04, "red = observation triangle $p$; blue = near (singularity extraction / subdivision); "
+             "white = far (plain 7×7 quadrature)", ha="center", fontsize=9, color=MUTED_INK)
+    save(fig, "NumericsNearFar")
+
+
+def conditioningFigure():
+    """Measured condition number of the EFIE matrix of a 0.5 x 0.5 lambda plate under refinement."""
+    from Bem.Mesh import rectPlate
+    from Bem.Efie import fillZ, C0
+    ns = [2, 4, 6, 8, 10, 12]
+    hs, conds, counts = [], [], []
+    for n in ns:
+        mesh = rectPlate(0.5, 0.5, n, n)
+        basis = RwgBasis(mesh)
+        conds.append(np.linalg.cond(fillZ(mesh, basis, C0)))  # lambda = 1 m
+        hs.append(0.5 / n); counts.append(basis.count)
+    hs, conds = np.array(hs), np.array(conds)
+    fig, ax = plt.subplots(figsize=(6.8, 4.2))
+    ax.loglog(hs, conds, "o-", color=PEC_BLUE, lw=2, ms=8, label="measured cond(Z)")
+    ref = conds[-1] * (hs / hs[-1]) ** -2
+    ax.loglog(hs, ref, color=MUTED_INK, lw=1.2, ls="--", label="slope $h^{-2}$")
+    for hh, c, nn in zip(hs, conds, counts):
+        ax.text(hh * 1.06, c * 0.72, f"N={nn}", fontsize=8, color=MUTED_INK)
+    ax.invert_xaxis()
+    ax.set_xlabel(r"cell size $h$ ($\lambda$)", color=MUTED_INK); ax.set_ylabel("2-norm condition number", color=MUTED_INK)
+    ax.set_title(r"EFIE, $0.5\lambda\times0.5\lambda$ PEC plate, refined", fontsize=10)
+    for side in ("top", "right"):
+        ax.spines[side].set_visible(False)
+    ax.tick_params(colors=MUTED_INK, which="both")
+    ax.legend(frameon=False, fontsize=9)
+    save(fig, "NumericsConditioning")
+
+
 def main():
     OUT_DIR.mkdir(exist_ok=True)
     for make in (problemSetup, equivalence, jumpTerm, coupledBlocks, farFieldGeometry, deltaGap,
-                 triangleAnatomy, meshGenerators, rwgBasisFigure, basisOnMesh, junctionFigure, assemblyFigure):
+                 triangleAnatomy, meshGenerators, rwgBasisFigure, basisOnMesh, junctionFigure, assemblyFigure,
+                 quadratureFigure, kernelSplitFigure, edgeGeometryFigure, singularityAccuracyFigure,
+                 adaptiveSubdivisionFigure, nearFarFigure, conditioningFigure):
         make()
 
 

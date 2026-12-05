@@ -32,6 +32,33 @@ img { max-width:100%; height:auto; display:block; margin:1rem auto; background:#
 </style></head>
 <body><nav><a href="Index.html">Index</a><a href="Physics.html">Physics</a><a href="Discretisation.html">Discretisation</a><a href="Numerics.html" class="current">Numerics</a><a href="Validation.html">Validation</a><a href="CodeMap.html">CodeMap</a><a href="Exercises.html">Exercises</a></nav><main>
 <h1 id="numerics">Numerics</h1>
+<p><a href="Discretisation.html">Discretisation</a> reduced every matrix entry to a few double integrals over triangle pairs. This page is about evaluating those integrals accurately and cheaply. The difficulty is entirely in the kernel: $G$ and $\nabla G$ blow up when the two triangles touch. Most of the code (and most of the error) lives in how that is handled.</p>
+<table>
+<thead>
+<tr>
+<th>Pair type</th>
+<th>$S^{\rm loc}$, $V^{\rm loc}$ (kernel $G$, $\sim1/R$)</th>
+<th>$K^{\rm loc}$ (kernel $\nabla G$, $\sim1/R^2$)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>far</td>
+<td>$7\times7$ quadrature (§1)</td>
+<td>$7\times7$ quadrature</td>
+</tr>
+<tr>
+<td>near</td>
+<td>analytic $1/R$ + quadrature of smooth rest (§2)</td>
+<td>adaptive subdivision (§3)</td>
+</tr>
+<tr>
+<td>same triangle</td>
+<td>as near</td>
+<td>exactly 0 (§3)</td>
+</tr>
+</tbody>
+</table>
 <h2 id="1-triangle-quadrature">1. Triangle quadrature</h2>
 <p>Radon 7-point, degree-5 rule (<code>Quadrature.TRI_BARY</code>, <code>TRI_WEIGHTS</code>). Weights sum to 1; multiply by the triangle area. Barycentric points and weights:</p>
 <table>
@@ -57,12 +84,17 @@ img { max-width:100%; height:auto; display:block; margin:1rem auto; background:#
 </tbody>
 </table>
 <p>$$a_2=\frac{6-\sqrt{15}}{21},\quad b_2=\frac{9+2\sqrt{15}}{21},\quad a_3=\frac{6+\sqrt{15}}{21},\quad b_3=\frac{9-2\sqrt{15}}{21}.$$</p>
+<p><img alt="Radon 7-point rule" src="Images/NumericsQuadrature.svg" /></p>
+<p><em>The 7 points on the reference triangle (left) and mapped to a physical triangle (right). Marker area is proportional to the weight. The rule is symmetric under any permutation of the vertices, so the result does not depend on how a triangle's vertices are ordered.</em></p>
 <p>Physical points are $\mathbf r_q=\sum_i\lambda_i\mathbf v_i$. The rule integrates polynomials up to degree 5 exactly, which is more than enough for the smooth parts (the integrands are linear times smooth).</p>
+<p>A double integral over a pair uses $7\times7=49$ kernel evaluations. This is only accurate when the kernel is smooth over both triangles, i.e. when the triangles are well separated compared with their size (§2, figure below).</p>
 <h2 id="2-the-problem-a-singular-kernel">2. The problem: a singular kernel</h2>
 <p>For $p=q$ or neighbouring triangles, $G=e^{-jkR}/(4\pi R)$ is <strong>singular at $R=0$</strong>. Plain quadrature on the double integral loses accuracy, and for $p=q$ it breaks outright (a quadrature point meets itself: $R=0$).</p>
 <h3 id="21-singularity-extraction">2.1 Singularity extraction</h3>
 <p>Split</p>
 <p>$$G=\underbrace{\frac{1}{4\pi R}}_{\text{analytic}}+\underbrace{\frac{e^{-jkR}-1}{4\pi R}}_{\text{smooth}} .$$</p>
+<p><img alt="Splitting the Green's function" src="Images/NumericsKernelSplit.svg" /></p>
+<p><em>The two parts of $G$ as functions of $kR$ (scaled by $4\pi/k$ so the curves are dimensionless). The singular part (red) blows up at $R=0$ but has a closed-form integral over a flat triangle. The remainder (blue, orange) is bounded and smooth, with value $-jk/4\pi$ at $R=0$, so 7-point quadrature handles it well. Near pairs are at most a few cells apart, i.e. $kR\lesssim1$ for a $\lambda/10$ mesh. In that range the remainder is almost linear.</em></p>
 <ul>
 <li>The bracket is <strong>smooth</strong>: finite at $R=0$ with value $-jk/4\pi$, so plain quadrature is accurate (code: <code>_smoothKernel</code>, with the explicit <code>R &lt; 1e-12</code> branch).</li>
 <li>$1/(4\pi R)$ is integrated <strong>analytically over the inner (source) triangle</strong> for each outer quadrature point $\mathbf r_i$. The remaining outer integral is smooth and done with the 7-point rule.</li>
@@ -71,13 +103,17 @@ img { max-width:100%; height:auto; display:block; margin:1rem auto; background:#
 <p>$$\int_T\frac{\mathbf r'-\mathbf v_b}{R}\,dS'=\mathbf I_{\rm vec}(\mathbf r)+(\mathbf r-\mathbf v_b)\,I_1(\mathbf r),\qquad
 I_1=\int_T\frac{dS'}{R},\quad \mathbf I_{\rm vec}=\int_T\frac{\mathbf r'-\mathbf r}{R}\,dS' .$$</p>
 <p>Only $I_1$ and $\mathbf I_{\rm vec}$ are needed analytically (function <code>analyticPotentials</code>).</p>
+<p><img alt="Accuracy of plain and adaptive quadrature for the 1/R integral" src="Images/NumericsSingularityAccuracy.svg" /></p>
+<p><em>Relative error of $\int_T dS'/R$ computed numerically, measured against <code>analyticPotentials</code>, as the observation point approaches a triangle of size $h=\sqrt A$. Solid lines: point above the centroid. Dashed lines: point in the triangle's plane, beyond one edge (the situation for a neighbouring triangle). The 7-point rule (red) is worse than 0.1 % once the point is closer than about $1.5h$, and is useless at contact. Adaptive subdivision (blue, the scheme §3 uses for $K$) does much better, but its error grows again below $10^{-2}h$, where it reaches its depth limit. The analytic formula has no such limit. This is why the code extracts the singularity analytically for $G$, and why the error of the near-$K$ treatment (which has no analytic part) is the dominant one.</em></p>
 <p>Assembly of a near pair (<code>pairLocal(near=True)</code>), with source weights $w^q_j=w_jA_q$ folded in and $s(R)=\dfrac{e^{-jkR}-1}{4\pi R}$:</p>
 <p>$$S^{\rm loc}=\sum_i w^p_i\Big[\sum_j w^q_j\,s(R_{ij})+\frac{I_1(\mathbf r_i)}{4\pi}\Big],$$</p>
 <p>$$\mathbf u_{ib}=\sum_j w^q_j\,s(R_{ij})\,(\mathbf r'_j-\mathbf v_b)+\frac{\mathbf I_{\rm vec}(\mathbf r_i)+(\mathbf r_i-\mathbf v_b)\,I_1(\mathbf r_i)}{4\pi},\qquad
 V^{\rm loc}_{ab}=\sum_i w^p_i\,(\mathbf r_i-\mathbf v_a)\cdot\mathbf u_{ib}.$$</p>
-<h3 id="22-analytic-mathplaceholder27end-wilton-rao-glisson-et-al-1984">2.2 Analytic $I_1$ (Wilton, Rao, Glisson et al. 1984)</h3>
+<h3 id="22-analytic-mathplaceholder55end-wilton-rao-glisson-et-al-1984">2.2 Analytic $I_1$ (Wilton, Rao, Glisson et al. 1984)</h3>
 <p>Observation point $\mathbf r$; the triangle lies in a plane with unit normal $\hat n$. Let</p>
 <p>$$d=(\mathbf r-\mathbf v_0)\cdot\hat n\ \ \text{(signed height)},\qquad \mathbf r_p=\mathbf r-d\,\hat n\ \ \text{(projection onto the plane)}.$$</p>
+<p><img alt="Per-edge quantities in the analytic formulas" src="Images/NumericsEdgeGeometry.svg" /></p>
+<p><em>Left: the triangle seen from above, with the projected observation point $\mathbf r_p$ and one edge $\mathbf a\to\mathbf b$. $l^\pm$ are signed positions of the edge end points along $\hat t$, measured from the foot of the perpendicular from $\mathbf r_p$; here $l^-&lt;0&lt;l^+$. $P_0$ is the perpendicular distance, positive because $\mathbf r_p$ lies inside. Right: the same edge seen end-on, showing how the height $d$ and $P_0$ combine into $R_0$, the distance from $\mathbf r$ to the edge line.</em></p>
 <p>For each edge $i$ (from $\mathbf a$ to $\mathbf b$, length $l_e$):</p>
 <p>$$\hat t=\frac{\mathbf b-\mathbf a}{l_e},\qquad \hat u=\hat t\times\hat n\ \ \text{(in-plane, outward for counter-clockwise vertices)},$$</p>
 <p>$$P_0=(\mathbf a-\mathbf r_p)\cdot\hat u,\qquad l^-=(\mathbf a-\mathbf r_p)\cdot\hat t,\qquad l^+=(\mathbf b-\mathbf r_p)\cdot\hat t,$$</p>
@@ -86,14 +122,14 @@ V^{\rm loc}_{ab}=\sum_i w^p_i\,(\mathbf r_i-\mathbf v_a)\cdot\mathbf u_{ib}.$$</
 <p>$$I_1=\sum_{\rm edges}\Big[P_0\ln\frac{R^++l^+}{R^-+l^-}-\lvert d\rvert\Big(\operatorname{atan2}\!\frac{P_0l^+}{R_0^2+\lvert d\rvert R^+}-\operatorname{atan2}\!\frac{P_0l^-}{R_0^2+\lvert d\rvert R^-}\Big)\Big].$$</p>
 <p>The $\lvert d\rvert$ term is the solid-angle contribution. It is dropped when $\lvert d\rvert&lt;10^{-14}l_e$ (the observation point lies in the plane).</p>
 <p><strong>Numerical trap.</strong> When $\mathbf r$ lies on the <em>extension</em> of an edge on the side where $l&lt;0$, the sum $R+l$ cancels catastrophically. Use $(R+l)(R-l)=R_0^2$ to switch to the $R-l$ form (<code>_logRatio</code> / <code>logSafe</code>). The coefficient $P_0$ is then about zero anyway, so the guard mainly prevents NaNs.</p>
-<h3 id="23-analytic-mathplaceholder50end-via-the-gradient-theorem">2.3 Analytic $\mathbf I_{\rm vec}$ (via the gradient theorem)</h3>
+<h3 id="23-analytic-mathplaceholder90end-via-the-gradient-theorem">2.3 Analytic $\mathbf I_{\rm vec}$ (via the gradient theorem)</h3>
 <p>The in-plane part of $(\mathbf r'-\mathbf r)/R$ is the in-plane gradient $\nabla'_sR$ of the distance $R=\lvert\mathbf r'-\mathbf r\rvert$. The 2-D gradient theorem on the triangle gives</p>
 <p>$$\int_T\nabla'_sR\,dS'=\oint\hat u\,R\,dl=\sum_{\rm edges}\hat u\int_{\rm edge}R\,dl,\qquad
 \int_{\rm edge}R\,dl=\tfrac12\Big[R_0^2\ln\frac{R^++l^+}{R^-+l^-}+l^+R^+-l^-R^-\Big].$$</p>
 <p>The normal part is $(\mathbf r'-\mathbf r)\cdot\hat n=-d$ for every $\mathbf r'$ in the plane, which contributes $-d\,\hat n\,I_1$. Hence</p>
 <p>$$\mathbf I_{\rm vec}=\sum_{\rm edges}\hat u\;\tfrac12\Big[R_0^2\ln\frac{R^++l^+}{R^-+l^-}+l^+R^+-l^-R^-\Big]-d\,\hat n\,I_1 .$$</p>
 <p>(Derive and check it: Exercises 2.3 and 2.4.)</p>
-<h2 id="3-the-mathplaceholder59end-operator-and-its-difficulties">3. The $K$ operator and its difficulties</h2>
+<h2 id="3-the-mathplaceholder99end-operator-and-its-difficulties">3. The $K$ operator and its difficulties</h2>
 <p>$K$ involves $\nabla G\times\mathbf f$, whose kernel behaves like $1/R^2$. It is <strong>not</strong> integrable by naive quadrature at coincident points, and the principal-value interpretation applies at the surface.</p>
 <table>
 <thead>
@@ -117,6 +153,8 @@ V^{\rm loc}_{ab}=\sum_i w^p_i\,(\mathbf r_i-\mathbf v_a)\cdot\mathbf u_{ib}.$$</
 </tr>
 </tbody>
 </table>
+<p><img alt="Adaptive subdivision of the source triangle" src="Images/NumericsAdaptiveSubdivision.svg" /></p>
+<p><em>The leaves the subdivision rule produces on a source triangle $T_q$ for two of the 7 outer quadrature points (red) of a neighbouring triangle $T_p$. The refinement concentrates along the shared edge, nearest the observation point. The outer points are interior to $T_p$, never on the edge, so the recursion stops after a few levels (here depth 3) rather than at the depth limit of 7. A point closer to the edge, as on a finer or more distorted mesh, would refine further.</em></p>
 <p><strong>Honest caveat.</strong> This near-$K$ treatment does <em>not</em> extract the singularity analytically. Accuracy near shared edges is limited; it is the main source of residual error on coarse meshes, and its cost dominates the Python PMCHWT run time. A better scheme (Duffy or polar singularity cancellation, or analytic evaluation of the $\nabla(1/R)\times$ integrals) is a worthwhile improvement.</p>
 <p>For curved elements (not used here; all triangles are flat) the "self-$K=0$" argument would not hold.</p>
 <h2 id="4-nearfar-classification">4. Near/far classification</h2>
@@ -139,6 +177,8 @@ V^{\rm loc}_{ab}=\sum_i w^p_i\,(\mathbf r_i-\mathbf v_a)\cdot\mathbf u_{ib}.$$</
 </tr>
 </tbody>
 </table>
+<p><img alt="Near and far pairs for one observation triangle" src="Images/NumericsNearFar.svg" /></p>
+<p><em>On a $10\times10$ cell plate (200 triangles), the triangles classified near to the red one under each rule. The dashed circle has the threshold radius, assuming equal-sized triangles; a triangle is near when its <strong>centroid</strong> is inside it. The EFIE rule is deliberately generous: more than half of this small plate is near. On large meshes the near count per triangle stays constant while $T$ grows, so the near work is $O(T)$, not $O(T^2)$.</em></p>
 <p>Far pairs use plain quadrature (cheap, vectorisable); near pairs use singularity extraction. A larger radius only costs time; a radius that is too small loses accuracy for near-but-not-touching pairs. In the patch geometry the ground plate and patch are $0.05\lambda$ apart with $0.05\lambda$ cells, so they must (and do) fall in the near class.</p>
 <h2 id="5-vectorisation-strategy-python">5. Vectorisation strategy (Python)</h2>
 <ul>
@@ -197,9 +237,11 @@ V^{\rm loc}_{ab}=\sum_i w^p_i\,(\mathbf r_i-\mathbf v_a)\cdot\mathbf u_{ib}.$$</
 <ul>
 <li>The EFIE is well-behaved for open sheets and non-resonant closed bodies. Closed PEC bodies at <em>internal</em> resonances give spurious near-singular matrices (a CFIE would fix this). That is not an issue for the patch (open) or for the dielectric PMCHWT.</li>
 <li>The condition number grows as the mesh is refined (first-kind equations); a rough rule is $\kappa=O(1/h^2)$ for the EFIE. Direct LU is fine; iterative solvers need preconditioning.</li>
-<li>Error contributions on the sphere tests, in rough order: discretisation ($h$), flat-facet geometry error (the sphere approximated by planes), near-$K$ quadrature.</li>
-<li>Floating-point trap list: $R=0$ in the smooth kernel; $R+l$ cancellation; zero-area triangles from <code>mergeMeshes</code> if the weld tolerance is too large.</li>
 </ul>
+<p><img alt="EFIE condition number under mesh refinement" src="Images/NumericsConditioning.svg" /></p>
+<p><em>Measured with <code>fillZ</code> on a $0.5\lambda\times0.5\lambda$ PEC plate at 300 MHz, refined from $2\times2$ to $12\times12$ cells. The condition number grows from 5 to 200, close to the $h^{-2}$ slope. The two terms of $Z$ pull in opposite directions. The vector-potential term is smoothing, so its smallest eigenvalues shrink like $h$ as finer, more oscillatory currents become representable. The scalar-potential term is hypersingular, so its largest eigenvalues grow like $1/h$. Their ratio gives $h^{-2}$. This "dense-discretisation breakdown" is what Calderón preconditioning addresses.</em>
+* Error contributions on the sphere tests, in rough order: discretisation ($h$), flat-facet geometry error (the sphere approximated by planes), near-$K$ quadrature.
+* Floating-point trap list: $R=0$ in the smooth kernel; $R+l$ cancellation; zero-area triangles from <code>mergeMeshes</code> if the weld tolerance is too large.</p>
 </main>
 <script src="Katex/katex.min.js"></script><script src="Katex/auto-render.min.js"></script>
 <script>renderMathInElement(document.body, {delimiters: [
